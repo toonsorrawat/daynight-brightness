@@ -39,6 +39,9 @@ class Config(ctx: Context) {
     var lon: Double
         get() = p.getFloat("lon", 100.5018f).toDouble()
         set(v) = p.edit().putFloat("lon", v.toFloat()).apply()
+    var province: String
+        get() = p.getString("province", "Bangkok") ?: "Bangkok"
+        set(v) = p.edit().putString("province", v).apply()
     /** Minutes after sunset to switch to night (negative = before sunset). */
     var sunOffsetMin: Int
         get() = p.getInt("sunOffset", 0)

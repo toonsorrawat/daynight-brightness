@@ -15,7 +15,8 @@
 
     <application
         android:allowBackup="false"
-        android:icon="@android:drawable/ic_menu_day"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:label="DayNight Brightness"
         android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
 

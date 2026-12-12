@@ -5,7 +5,6 @@ import android.app.AlertDialog
 import android.app.TimePickerDialog
 import android.content.Intent
 import android.graphics.Color
-import android.graphics.Typeface
 import android.graphics.drawable.ClipDrawable
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
@@ -17,10 +16,8 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
-import android.text.InputType
 import android.view.Gravity
 import android.view.View
-import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -41,6 +38,7 @@ class MainActivity : Activity() {
 
     private var page = Page.DAY
     private val menuLines = mutableMapOf<Page, View>()
+    private val menuTitles = mutableMapOf<Page, TextView>()
     private lateinit var daySub: TextView
     private lateinit var nightSub: TextView
     private lateinit var settingsSub: TextView
@@ -133,7 +131,8 @@ class MainActivity : Activity() {
         }
         panel.addView(TextView(this).apply {
             text = "DISPLAY"
-            textSize = 15f
+            textSize = 14f
+            typeface = IDrive.MEDIUM
             letterSpacing = 0.06f
             setTextColor(IDrive.VALUE)
             setPadding(dp(24), dp(4), dp(24), dp(8))
@@ -149,7 +148,8 @@ class MainActivity : Activity() {
         panel.addView(TextClock(this).apply {
             format24Hour = "HH:mm"
             format12Hour = "HH:mm"
-            textSize = 30f
+            textSize = 36f
+            typeface = IDrive.LIGHT
             setTextColor(IDrive.TITLE)
             setPadding(dp(24), 0, dp(24), 0)
         })
@@ -174,7 +174,9 @@ class MainActivity : Activity() {
             setOnClickListener { select(p) }
         }
         val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        texts.addView(title(t))
+        val titleView = title(t)
+        menuTitles[p] = titleView
+        texts.addView(titleView)
         texts.addView(subView)
         line.addView(texts, LinearLayout.LayoutParams(0, -2, 1f))
         line.addView(chevron())
@@ -187,6 +189,7 @@ class MainActivity : Activity() {
     private fun select(p: Page) {
         page = p
         for ((key, v) in menuLines) v.isSelected = key == p
+        for ((key, tv) in menuTitles) tv.typeface = if (key == p) IDrive.MEDIUM else IDrive.REGULAR
         refreshMenu()
         showPage()
     }
@@ -233,6 +236,7 @@ class MainActivity : Activity() {
         head.addView(TextView(this).apply {
             text = if (day) "Day brightness" else "Night brightness"
             textSize = 22f
+            typeface = IDrive.MEDIUM
             setTextColor(IDrive.TITLE)
             setPadding(dp(12), 0, 0, 0)
         }, LinearLayout.LayoutParams(0, -2, 1f))
@@ -245,7 +249,8 @@ class MainActivity : Activity() {
 
         val value = TextView(this).apply {
             text = "${if (day) cfg.dayPct else cfg.nightPct}%"
-            textSize = 56f
+            textSize = 64f
+            typeface = IDrive.LIGHT
             setTextColor(IDrive.TITLE)
             gravity = Gravity.CENTER
         }
@@ -317,6 +322,7 @@ class MainActivity : Activity() {
         box.addView(TextView(this).apply {
             text = "Settings"
             textSize = 22f
+            typeface = IDrive.MEDIUM
             setTextColor(IDrive.TITLE)
             setPadding(0, dp(8), 0, dp(8))
         })
@@ -347,9 +353,7 @@ class MainActivity : Activity() {
                 minus = { cfg.sunOffsetMin = (cfg.sunOffsetMin - 5).coerceIn(-120, 120); changed() },
                 plus = { cfg.sunOffsetMin = (cfg.sunOffsetMin + 5).coerceIn(-120, 120); changed() }
             ), null))
-            box.addView(row("Location", String.format("%.4f, %.4f", cfg.lat, cfg.lon), chevron()) {
-                editLocation()
-            })
+            box.addView(row("Location", cfg.province, chevron()) { pickProvince() })
         } else {
             box.addView(row("Day starts", Engine.fmt(cfg.dayStartMin), chevron()) {
                 pickTime(cfg.dayStartMin) { cfg.dayStartMin = it }
@@ -457,28 +461,19 @@ class MainActivity : Activity() {
         }.start()
     }
 
-    private fun editLocation() {
-        val lat = edit(cfg.lat.toString())
-        val lon = edit(cfg.lon.toString())
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(24), dp(8), dp(24), 0)
-            addView(TextView(context).apply { text = "Latitude" })
-            addView(lat)
-            addView(TextView(context).apply { text = "Longitude" })
-            addView(lon)
-        }
+    private fun pickProvince() {
+        val list = Provinces.ALL
+        val names = list.map { it.name }.toTypedArray()
+        val current = list.indexOfFirst { it.name == cfg.province }
         AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle("Location for sunrise / sunset")
-            .setView(box)
-            .setPositiveButton("Save") { _, _ ->
-                val a = lat.text.toString().toDoubleOrNull()
-                val b = lon.text.toString().toDoubleOrNull()
-                if (a == null || b == null || a !in -66.0..66.0 || b !in -180.0..180.0) {
-                    toast("Invalid location")
-                } else {
-                    cfg.lat = a; cfg.lon = b; changed()
-                }
+            .setTitle("Location")
+            .setSingleChoiceItems(names, current) { dialog, which ->
+                val p = list[which]
+                cfg.province = p.name
+                cfg.lat = p.lat
+                cfg.lon = p.lon
+                dialog.dismiss()
+                changed()
             }
             .setNegativeButton("Cancel", null)
             .show()
@@ -497,11 +492,13 @@ class MainActivity : Activity() {
     private fun title(t: String) = TextView(this).apply {
         text = t
         textSize = 20f
+        typeface = IDrive.REGULAR
         setTextColor(IDrive.TITLE)
     }
 
     private fun sub() = TextView(this).apply {
-        textSize = 16f
+        textSize = 15f
+        typeface = IDrive.REGULAR
         setTextColor(IDrive.VALUE)
         setPadding(0, dp(2), 0, 0)
     }
@@ -586,7 +583,8 @@ class MainActivity : Activity() {
 
     private fun roundButton(label: String, sizeDp: Int, onClick: () -> Unit) = TextView(this).apply {
         text = label
-        textSize = if (sizeDp >= 60) 30f else 24f
+        textSize = if (sizeDp >= 60) 32f else 26f
+        typeface = IDrive.LIGHT
         setTextColor(IDrive.TITLE)
         gravity = Gravity.CENTER
         background = StateListDrawable().apply {
@@ -613,8 +611,9 @@ class MainActivity : Activity() {
 
     private fun pill(label: String, onClick: () -> Unit) = TextView(this).apply {
         text = label
-        textSize = 16f
-        setTypeface(typeface, Typeface.BOLD)
+        textSize = 15f
+        typeface = IDrive.MEDIUM
+        letterSpacing = 0.02f
         setTextColor(IDrive.TITLE)
         gravity = Gravity.CENTER
         setPadding(dp(20), dp(12), dp(20), dp(12))
@@ -629,12 +628,6 @@ class MainActivity : Activity() {
             })
         }
         setOnClickListener { onClick() }
-    }
-
-    private fun edit(value: String) = EditText(this).apply {
-        setText(value)
-        inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL or
-            InputType.TYPE_NUMBER_FLAG_SIGNED
     }
 
     private fun backgroundDrawable(): Drawable {

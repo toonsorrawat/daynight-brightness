@@ -12,6 +12,9 @@ import kotlin.math.min
 import kotlin.math.sin
 
 object IDrive {
+    val LIGHT: android.graphics.Typeface = android.graphics.Typeface.create("sans-serif-light", android.graphics.Typeface.NORMAL)
+    val REGULAR: android.graphics.Typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
+    val MEDIUM: android.graphics.Typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
     val BG_TOP = Color.parseColor("#05080F")
     val BG_BOTTOM = Color.parseColor("#0C1A3C")
     val GLOW = Color.parseColor("#803B7BFF")
