@@ -39,6 +39,19 @@ class Config(ctx: Context) {
     var lon: Double
         get() = p.getFloat("lon", 100.5018f).toDouble()
         set(v) = p.edit().putFloat("lon", v.toFloat()).apply()
+    /** Saved KSW screen-off button (id:/desc:/xy: key) and its label. */
+    var screenOffKey: String
+        get() = p.getString("soKey", "") ?: ""
+        set(v) = p.edit().putString("soKey", v).apply()
+    var screenOffLabel: String
+        get() = p.getString("soLabel", "") ?: ""
+        set(v) = p.edit().putString("soLabel", v).apply()
+    var screenOffX: Int
+        get() = p.getInt("soX", -1)
+        set(v) = p.edit().putInt("soX", v).apply()
+    var screenOffY: Int
+        get() = p.getInt("soY", -1)
+        set(v) = p.edit().putInt("soY", v).apply()
     var province: String
         get() = p.getString("province", "Bangkok") ?: "Bangkok"
         set(v) = p.edit().putString("province", v).apply()
@@ -174,8 +187,10 @@ object Engine {
         val c = Config(ctx)
         val night = isNight(ctx)
         setBrightness(ctx, if (night) c.nightPct else c.dayPct)
-        val on = if (night) c.nightTimeoutOn else c.dayTimeoutOn
-        setTimeout(ctx, if (!on) NEVER else if (night) c.nightTimeoutMs else c.dayTimeoutMs)
+        // Android's own timeout makes the KSW screen show "No Signal", so keep it at never;
+        // the screen-off helper (IdleService) presses the head unit's own button instead.
+        setTimeout(ctx, NEVER)
+        IdleService.instance?.reschedule()
         scheduleNext(ctx)
     }
 

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="acc_desc">DayNight Brightness uses this to notice when the screen has not been touched, then presses the head unit\'s own screen-off button for you. It does not read or store anything you type or see.</string>
+    <string name="acc_label">DayNight screen-off helper</string>
+</resources>

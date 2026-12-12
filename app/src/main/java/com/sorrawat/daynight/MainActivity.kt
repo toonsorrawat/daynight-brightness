@@ -311,6 +311,13 @@ class MainActivity : Activity() {
                     changed()
                 }
             ), null))
+            if (IdleService.instance == null) {
+                box.addView(row("Screen-off helper", "Off · tap to turn on in Accessibility", chevron()) {
+                    openAccessibility()
+                })
+            } else if (cfg.screenOffKey.isEmpty()) {
+                box.addView(row("Screen-off button", "Not set · tap to find", chevron()) { findButton() })
+            }
         }
         return box
     }
@@ -367,6 +374,17 @@ class MainActivity : Activity() {
         box.addView(row("Permission", if (ok) "Allowed" else "Tap to allow (required)", chevron()) {
             startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName")))
         })
+
+        box.addView(row(
+            "Screen-off helper",
+            if (IdleService.instance != null) "On" else "Off · tap to turn on in Accessibility",
+            chevron()
+        ) { openAccessibility() })
+        box.addView(row(
+            "Screen-off button",
+            cfg.screenOffLabel.ifEmpty { "Not set · tap to find" },
+            chevron()
+        ) { findButton() })
 
         val l = latest
         val hasNew = l != null && l.code > Updater.currentCode(this)
@@ -459,6 +477,44 @@ class MainActivity : Activity() {
                 if (page == Page.SETTINGS) showPage()
             }
         }.start()
+    }
+
+    private fun openAccessibility() {
+        toast("Turn on \"DayNight screen-off helper\"")
+        startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+    }
+
+    private fun findButton() {
+        val svc = IdleService.instance
+        if (svc == null) {
+            openAccessibility()
+            return
+        }
+        val found = svc.findCandidates()
+        if (found.isEmpty()) {
+            toast("No buttons found at the top of the screen")
+            return
+        }
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("Which one is the screen-off [x] button?")
+            .setItems(found.map { it.label }.toTypedArray()) { _, which ->
+                val c = found[which]
+                cfg.screenOffKey = c.key
+                cfg.screenOffLabel = c.label.substringBefore("  (")
+                cfg.screenOffX = c.x
+                cfg.screenOffY = c.y
+                changed()
+                AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                    .setTitle("Test it now?")
+                    .setMessage("The screen should turn off. Touch the screen to wake it. If something else happens, tap Screen-off button again and pick another one.")
+                    .setPositiveButton("Test") { _, _ ->
+                        handler.postDelayed({ svc.pressScreenOff() }, 800)
+                    }
+                    .setNegativeButton("Later", null)
+                    .show()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun pickProvince() {
