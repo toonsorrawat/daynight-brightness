@@ -1,0 +1,183 @@
+package com.sorrawat.daynight
+
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.SharedPreferences
+import android.os.Build
+import android.provider.Settings
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+import kotlin.math.acos
+import kotlin.math.asin
+import kotlin.math.atan
+import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.sin
+import kotlin.math.tan
+
+/** Saved settings. */
+class Config(ctx: Context) {
+    private val p: SharedPreferences =
+        ctx.getSharedPreferences("config", Context.MODE_PRIVATE)
+
+    var dayPct: Int
+        get() = p.getInt("dayPct", 85)
+        set(v) = p.edit().putInt("dayPct", v).apply()
+    var nightPct: Int
+        get() = p.getInt("nightPct", 5)
+        set(v) = p.edit().putInt("nightPct", v).apply()
+    var autoSun: Boolean
+        get() = p.getBoolean("autoSun", true)
+        set(v) = p.edit().putBoolean("autoSun", v).apply()
+    /** Default: Bangkok. */
+    var lat: Double
+        get() = p.getFloat("lat", 13.7563f).toDouble()
+        set(v) = p.edit().putFloat("lat", v.toFloat()).apply()
+    var lon: Double
+        get() = p.getFloat("lon", 100.5018f).toDouble()
+        set(v) = p.edit().putFloat("lon", v.toFloat()).apply()
+    /** Minutes after sunset to switch to night (negative = before sunset). */
+    var sunOffsetMin: Int
+        get() = p.getInt("sunOffset", 0)
+        set(v) = p.edit().putInt("sunOffset", v).apply()
+    /** Manual mode: minutes since midnight. */
+    var dayStartMin: Int
+        get() = p.getInt("dayStart", 6 * 60)
+        set(v) = p.edit().putInt("dayStart", v).apply()
+    var nightStartMin: Int
+        get() = p.getInt("nightStart", 18 * 60 + 30)
+        set(v) = p.edit().putInt("nightStart", v).apply()
+}
+
+object Sun {
+    private fun rad(d: Double) = Math.toRadians(d)
+    private fun deg(r: Double) = Math.toDegrees(r)
+    private fun norm(v: Double, m: Double): Double {
+        var x = v % m
+        if (x < 0) x += m
+        return x
+    }
+
+    /**
+     * NOAA sunrise/sunset algorithm. Returns minutes since local midnight,
+     * or null when the sun never rises/sets that day.
+     */
+    fun minutes(date: LocalDate, lat: Double, lon: Double, rising: Boolean, zone: ZoneId): Int? {
+        val n = date.dayOfYear
+        val lngHour = lon / 15.0
+        val t = n + ((if (rising) 6.0 else 18.0) - lngHour) / 24.0
+        val m = 0.9856 * t - 3.289
+        val l = norm(m + 1.916 * sin(rad(m)) + 0.020 * sin(rad(2 * m)) + 282.634, 360.0)
+        var ra = norm(deg(atan(0.91764 * tan(rad(l)))), 360.0)
+        val lQuadrant = floor(l / 90.0) * 90.0
+        val raQuadrant = floor(ra / 90.0) * 90.0
+        ra = (ra + (lQuadrant - raQuadrant)) / 15.0
+        val sinDec = 0.39782 * sin(rad(l))
+        val cosDec = cos(asin(sinDec))
+        val zenith = 90.833
+        val cosH = (cos(rad(zenith)) - sinDec * sin(rad(lat))) / (cosDec * cos(rad(lat)))
+        if (cosH > 1 || cosH < -1) return null
+        val h = (if (rising) 360.0 - deg(acos(cosH)) else deg(acos(cosH))) / 15.0
+        val localMean = h + ra - 0.06571 * t - 6.622
+        val ut = norm(localMean - lngHour, 24.0)
+        val offsetHours = zone.rules.getOffset(date.atTime(12, 0)).totalSeconds / 3600.0
+        val local = norm(ut + offsetHours, 24.0)
+        return (local * 60.0).toInt()
+    }
+}
+
+object Engine {
+    const val ACTION_TICK = "com.sorrawat.daynight.TICK"
+
+    /** Returns (dayStart, nightStart) in minutes since midnight for the given date. */
+    fun bounds(ctx: Context, date: LocalDate): Pair<Int, Int> {
+        val c = Config(ctx)
+        if (c.autoSun) {
+            val zone = ZoneId.systemDefault()
+            val rise = Sun.minutes(date, c.lat, c.lon, true, zone)
+            val set = Sun.minutes(date, c.lat, c.lon, false, zone)
+            if (rise != null && set != null) {
+                return Pair(rise, (set + c.sunOffsetMin).coerceIn(rise + 1, 24 * 60 - 1))
+            }
+        }
+        return Pair(c.dayStartMin, c.nightStartMin)
+    }
+
+    fun isNight(ctx: Context, now: LocalDateTime = LocalDateTime.now()): Boolean {
+        val (ds, ns) = bounds(ctx, now.toLocalDate())
+        val m = now.hour * 60 + now.minute
+        return if (ds < ns) (m < ds || m >= ns) else (m >= ns && m < ds)
+    }
+
+    fun canWrite(ctx: Context): Boolean = Settings.System.canWrite(ctx)
+
+    /** Sets brightness for the given percent. Returns false if permission is missing. */
+    fun setBrightness(ctx: Context, pct: Int): Boolean {
+        if (!canWrite(ctx)) return false
+        val cr = ctx.contentResolver
+        Settings.System.putInt(
+            cr, Settings.System.SCREEN_BRIGHTNESS_MODE,
+            Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+        )
+        val value = (pct.coerceIn(0, 100) * 255 + 50) / 100
+        Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS, value.coerceIn(0, 255))
+        return true
+    }
+
+    /** Apply the brightness for the current period and schedule the next switch. */
+    fun run(ctx: Context) {
+        val c = Config(ctx)
+        setBrightness(ctx, if (isNight(ctx)) c.nightPct else c.dayPct)
+        scheduleNext(ctx)
+    }
+
+    fun nextSwitch(ctx: Context, now: LocalDateTime = LocalDateTime.now()): LocalDateTime {
+        val candidates = mutableListOf<LocalDateTime>()
+        for (d in 0..2) {
+            val date = now.toLocalDate().plusDays(d.toLong())
+            val (ds, ns) = bounds(ctx, date)
+            candidates.add(date.atStartOfDay().plusMinutes(ds.toLong()))
+            candidates.add(date.atStartOfDay().plusMinutes(ns.toLong()))
+        }
+        return candidates.filter { it.isAfter(now) }.minOrNull() ?: now.plusHours(12)
+    }
+
+    private fun pending(ctx: Context): PendingIntent {
+        val i = Intent(ctx, BrightnessReceiver::class.java).setAction(ACTION_TICK)
+        return PendingIntent.getBroadcast(
+            ctx, 1, i,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    fun scheduleNext(ctx: Context) {
+        val am = ctx.getSystemService(AlarmManager::class.java) ?: return
+        val whenMs = nextSwitch(ctx).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli() + 5_000
+        val pi = pending(ctx)
+        // RTC (non-wakeup): if the head unit is asleep at that moment,
+        // the alarm is delivered as soon as it wakes up again.
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !am.canScheduleExactAlarms()) {
+                am.setAndAllowWhileIdle(AlarmManager.RTC, whenMs, pi)
+            } else {
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC, whenMs, pi)
+            }
+        } catch (e: SecurityException) {
+            am.setAndAllowWhileIdle(AlarmManager.RTC, whenMs, pi)
+        }
+    }
+
+    fun fmt(min: Int): String = String.format("%02d:%02d", min / 60, min % 60)
+
+    fun parse(text: String): Int? {
+        val parts = text.trim().split(":", ".")
+        if (parts.size != 2) return null
+        val h = parts[0].toIntOrNull() ?: return null
+        val m = parts[1].toIntOrNull() ?: return null
+        if (h !in 0..23 || m !in 0..59) return null
+        return h * 60 + m
+    }
+}
