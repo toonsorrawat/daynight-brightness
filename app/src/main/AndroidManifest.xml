@@ -15,7 +15,7 @@
         android:allowBackup="false"
         android:icon="@android:drawable/ic_menu_day"
         android:label="DayNight Brightness"
-        android:theme="@android:style/Theme.DeviceDefault">
+        android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
 
         <activity
             android:name=".MainActivity"
