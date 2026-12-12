@@ -187,10 +187,9 @@ object Engine {
         val c = Config(ctx)
         val night = isNight(ctx)
         setBrightness(ctx, if (night) c.nightPct else c.dayPct)
-        // Android's own timeout makes the KSW screen show "No Signal", so keep it at never;
-        // the screen-off helper (IdleService) presses the head unit's own button instead.
+        // Android's own screen timeout makes the KSW screen show "No Signal",
+        // so make sure it stays at "never" (undoes the earlier test builds).
         setTimeout(ctx, NEVER)
-        IdleService.instance?.reschedule()
         scheduleNext(ctx)
     }
 
