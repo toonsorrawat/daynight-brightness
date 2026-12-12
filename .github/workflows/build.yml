@@ -23,19 +23,29 @@ jobs:
         with:
           gradle-version: "8.7"
 
-      - name: Restore signing key
+      - name: Prepare signing key
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          SECRET_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          SECRET_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
+          KS="$RUNNER_TEMP/release.keystore"
           if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
-            echo "KEYSTORE_FILE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+            echo "$KEYSTORE_BASE64" | base64 -d > "$KS"
+            echo "KEYSTORE_PASSWORD=$SECRET_PASSWORD" >> "$GITHUB_ENV"
+            echo "KEY_ALIAS=$SECRET_ALIAS" >> "$GITHUB_ENV"
+          else
+            # No secret set: one-off key for this build only
+            PW=$(openssl rand -hex 16)
+            echo "::add-mask::$PW"
+            keytool -genkeypair -keystore "$KS" -alias daynight -keyalg RSA -keysize 2048 \
+              -validity 10000 -storepass "$PW" -keypass "$PW" -dname "CN=DayNight, C=TH"
+            echo "KEYSTORE_PASSWORD=$PW" >> "$GITHUB_ENV"
+            echo "KEY_ALIAS=daynight" >> "$GITHUB_ENV"
           fi
+          echo "KEYSTORE_FILE=$KS" >> "$GITHUB_ENV"
 
       - name: Build release APK
-        env:
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: gradle :app:assembleRelease --no-daemon
 
       - name: Rename APK

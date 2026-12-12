@@ -17,23 +17,13 @@ android {
         versionName = "1.0.$runNumber"
     }
 
-    // Signing key comes from GitHub Secrets (never stored in the repo).
-    // Without secrets the APK is signed with the CI debug key.
-    val ksFile = System.getenv("KEYSTORE_FILE")
+    // Signing key is prepared by the GitHub Actions workflow (never stored in the repo).
     signingConfigs {
         create("release") {
-            if (ksFile != null && file(ksFile).exists()) {
-                storeFile = file(ksFile)
-                storePassword = System.getenv("KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("KEY_ALIAS")
-                keyPassword = System.getenv("KEYSTORE_PASSWORD")
-            } else {
-                val dbg = signingConfigs.getByName("debug")
-                storeFile = dbg.storeFile
-                storePassword = dbg.storePassword
-                keyAlias = dbg.keyAlias
-                keyPassword = dbg.keyPassword
-            }
+            System.getenv("KEYSTORE_FILE")?.let { storeFile = file(it) }
+            storePassword = System.getenv("KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("KEY_ALIAS")
+            keyPassword = System.getenv("KEYSTORE_PASSWORD")
         }
     }
 
