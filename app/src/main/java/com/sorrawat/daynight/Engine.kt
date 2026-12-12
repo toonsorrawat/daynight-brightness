@@ -50,6 +50,13 @@ class Config(ctx: Context) {
     var nightStartMin: Int
         get() = p.getInt("nightStart", 18 * 60 + 30)
         set(v) = p.edit().putInt("nightStart", v).apply()
+    /** Screen-off timeout in ms (Int.MAX_VALUE = never). */
+    var dayTimeoutMs: Int
+        get() = p.getInt("dayTimeout", Engine.NEVER)
+        set(v) = p.edit().putInt("dayTimeout", v).apply()
+    var nightTimeoutMs: Int
+        get() = p.getInt("nightTimeout", Engine.NEVER)
+        set(v) = p.edit().putInt("nightTimeout", v).apply()
 }
 
 object Sun {
@@ -91,6 +98,23 @@ object Sun {
 
 object Engine {
     const val ACTION_TICK = "com.sorrawat.daynight.TICK"
+    const val NEVER = Int.MAX_VALUE
+
+    val TIMEOUT_OPTIONS = intArrayOf(
+        NEVER, 30_000, 60_000, 2 * 60_000, 5 * 60_000, 10 * 60_000, 15 * 60_000, 30 * 60_000
+    )
+
+    fun timeoutLabel(ms: Int): String = when {
+        ms == NEVER || ms <= 0 -> "Never"
+        ms < 60_000 -> "${ms / 1000} sec"
+        else -> "${ms / 60_000} min"
+    }
+
+    fun setTimeout(ctx: Context, ms: Int): Boolean {
+        if (!canWrite(ctx)) return false
+        Settings.System.putInt(ctx.contentResolver, Settings.System.SCREEN_OFF_TIMEOUT, ms)
+        return true
+    }
 
     /** Returns (dayStart, nightStart) in minutes since midnight for the given date. */
     fun bounds(ctx: Context, date: LocalDate): Pair<Int, Int> {
@@ -130,7 +154,9 @@ object Engine {
     /** Apply the brightness for the current period and schedule the next switch. */
     fun run(ctx: Context) {
         val c = Config(ctx)
-        setBrightness(ctx, if (isNight(ctx)) c.nightPct else c.dayPct)
+        val night = isNight(ctx)
+        setBrightness(ctx, if (night) c.nightPct else c.dayPct)
+        setTimeout(ctx, if (night) c.nightTimeoutMs else c.dayTimeoutMs)
         scheduleNext(ctx)
     }
 
