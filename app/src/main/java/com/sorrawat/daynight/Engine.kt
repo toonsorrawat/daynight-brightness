@@ -52,11 +52,17 @@ class Config(ctx: Context) {
         set(v) = p.edit().putInt("nightStart", v).apply()
     /** Screen-off timeout in ms (Int.MAX_VALUE = never). */
     var dayTimeoutMs: Int
-        get() = p.getInt("dayTimeout", Engine.NEVER)
-        set(v) = p.edit().putInt("dayTimeout", v).apply()
+        get() = p.getInt("dayTimeoutV2", 5 * 60_000)
+        set(v) = p.edit().putInt("dayTimeoutV2", v).apply()
     var nightTimeoutMs: Int
-        get() = p.getInt("nightTimeout", Engine.NEVER)
-        set(v) = p.edit().putInt("nightTimeout", v).apply()
+        get() = p.getInt("nightTimeoutV2", 5 * 60_000)
+        set(v) = p.edit().putInt("nightTimeoutV2", v).apply()
+    var dayTimeoutOn: Boolean
+        get() = p.getBoolean("dayTimeoutOn", false)
+        set(v) = p.edit().putBoolean("dayTimeoutOn", v).apply()
+    var nightTimeoutOn: Boolean
+        get() = p.getBoolean("nightTimeoutOn", false)
+        set(v) = p.edit().putBoolean("nightTimeoutOn", v).apply()
 }
 
 object Sun {
@@ -100,9 +106,18 @@ object Engine {
     const val ACTION_TICK = "com.sorrawat.daynight.TICK"
     const val NEVER = Int.MAX_VALUE
 
-    val TIMEOUT_OPTIONS = intArrayOf(
-        NEVER, 30_000, 60_000, 2 * 60_000, 5 * 60_000, 10 * 60_000, 15 * 60_000, 30 * 60_000
-    )
+    /** 30 s, 1–10 min (step 1), 15–60 min (step 5). */
+    val TIMEOUT_STEPS: IntArray = (listOf(30_000) + (1..10).map { it * 60_000 } +
+        (3..12).map { it * 5 * 60_000 }).toIntArray()
+
+    fun stepTimeout(current: Int, dir: Int): Int {
+        val steps = TIMEOUT_STEPS
+        var idx = steps.indexOfFirst { it >= current }
+        if (idx < 0) idx = steps.size - 1
+        if (steps[idx] == current) idx += dir
+        else if (dir < 0) idx -= 1
+        return steps[idx.coerceIn(0, steps.size - 1)]
+    }
 
     fun timeoutLabel(ms: Int): String = when {
         ms == NEVER || ms <= 0 -> "Never"
@@ -156,7 +171,8 @@ object Engine {
         val c = Config(ctx)
         val night = isNight(ctx)
         setBrightness(ctx, if (night) c.nightPct else c.dayPct)
-        setTimeout(ctx, if (night) c.nightTimeoutMs else c.dayTimeoutMs)
+        val on = if (night) c.nightTimeoutOn else c.dayTimeoutOn
+        setTimeout(ctx, if (!on) NEVER else if (night) c.nightTimeoutMs else c.dayTimeoutMs)
         scheduleNext(ctx)
     }
 

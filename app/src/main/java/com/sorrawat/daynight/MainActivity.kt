@@ -30,36 +30,37 @@ import android.widget.TextView
 import android.widget.Toast
 import java.time.LocalDate
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 class MainActivity : Activity() {
 
-    private enum class Detail { OVERVIEW, DAY_BRI, NIGHT_BRI, DAY_TIMEOUT, NIGHT_TIMEOUT, UPDATE }
+    private enum class Page { DAY, NIGHT, SETTINGS }
 
     private lateinit var cfg: Config
     private val handler = Handler(Looper.getMainLooper())
     private val revert = Runnable { changed() }
 
-    private var detail = Detail.OVERVIEW
-    private val rowLines = mutableMapOf<Detail, View>()
-    private lateinit var detailBox: FrameLayout
-
-    // left list values
+    private var page = Page.DAY
+    private val menuLines = mutableMapOf<Page, View>()
     private lateinit var daySub: TextView
     private lateinit var nightSub: TextView
-    private lateinit var dayToSub: TextView
-    private lateinit var nightToSub: TextView
-    private lateinit var autoToggle: IToggle
-    private lateinit var autoSub: TextView
-    private lateinit var sunSub: TextView
-    private lateinit var offsetSub: TextView
-    private lateinit var locSub: TextView
-    private lateinit var dayStartSub: TextView
-    private lateinit var nightStartSub: TextView
-    private lateinit var permSub: TextView
-    private lateinit var updateSub: TextView
-    private lateinit var autoRows: LinearLayout
-    private lateinit var manualRows: LinearLayout
+    private lateinit var settingsSub: TextView
+    private lateinit var detailBox: FrameLayout
+
+    // preview countdown
+    private var previewLeft = 0
+    private var previewBtn: TextView? = null
+    private val previewTick = object : Runnable {
+        override fun run() {
+            previewLeft -= 1
+            if (previewLeft <= 0) {
+                previewBtn?.text = "◉  Preview 5 s"
+                changed()
+            } else {
+                previewBtn?.text = "◷  Previewing $previewLeft…"
+                handler.postDelayed(this, 1000)
+            }
+        }
+    }
 
     // update state
     private var latest: Updater.Release? = null
@@ -73,6 +74,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         cfg = Config(this)
+        page = if (Engine.isNight(this)) Page.NIGHT else Page.DAY
         window.statusBarColor = IDrive.BG_TOP
         window.navigationBarColor = IDrive.BG_TOP
 
@@ -91,21 +93,19 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             setOnClickListener { finish() }
         }, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
-        content.addView(rail, LinearLayout.LayoutParams(dp(72), -1))
+        content.addView(rail, LinearLayout.LayoutParams(dp(64), -1))
 
-        content.addView(buildListPanel(), LinearLayout.LayoutParams(0, -1, 0.48f))
-        content.addView(buildRightPanel(), LinearLayout.LayoutParams(0, -1, 0.52f))
+        content.addView(buildMenu(), LinearLayout.LayoutParams(0, -1, 0.32f))
+        detailBox = FrameLayout(this).apply { setPadding(dp(32), 0, 0, 0) }
+        content.addView(detailBox, LinearLayout.LayoutParams(0, -1, 0.68f))
 
         setContentView(root)
-        refresh()
-        select(Detail.OVERVIEW)
     }
 
     override fun onResume() {
         super.onResume()
         if (Engine.canWrite(this)) Engine.run(this)
-        refresh()
-        showDetail()
+        select(page)
         if (!checkedThisSession) {
             checkedThisSession = true
             checkUpdate(silent = true)
@@ -114,13 +114,14 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         super.onPause()
-        handler.removeCallbacks(revert)
+        handler.removeCallbacksAndMessages(null)
+        previewLeft = 0
         if (Engine.canWrite(this)) Engine.run(this)
     }
 
     // ================= left menu =================
 
-    private fun buildListPanel(): View {
+    private fun buildMenu(): View {
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable().apply {
@@ -128,7 +129,7 @@ class MainActivity : Activity() {
                 cornerRadius = dpf(4f)
                 setStroke(dp(1), IDrive.PANEL_EDGE)
             }
-            setPadding(0, dp(12), 0, dp(4))
+            setPadding(0, dp(12), 0, dp(12))
         }
         panel.addView(TextView(this).apply {
             text = "DISPLAY"
@@ -137,171 +138,125 @@ class MainActivity : Activity() {
             setTextColor(IDrive.VALUE)
             setPadding(dp(24), dp(4), dp(24), dp(8))
         })
-
-        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-
         daySub = sub()
-        list.addView(row("Day brightness", daySub, chevron(), Detail.DAY_BRI) { select(Detail.DAY_BRI) })
+        panel.addView(menuRow("Day", daySub, Page.DAY))
         nightSub = sub()
-        list.addView(row("Night brightness", nightSub, chevron(), Detail.NIGHT_BRI) { select(Detail.NIGHT_BRI) })
-        dayToSub = sub()
-        list.addView(row("Day screen timeout", dayToSub, chevron(), Detail.DAY_TIMEOUT) { select(Detail.DAY_TIMEOUT) })
-        nightToSub = sub()
-        list.addView(row("Night screen timeout", nightToSub, chevron(), Detail.NIGHT_TIMEOUT) { select(Detail.NIGHT_TIMEOUT) })
+        panel.addView(menuRow("Night", nightSub, Page.NIGHT))
+        settingsSub = sub()
+        panel.addView(menuRow("Settings", settingsSub, Page.SETTINGS))
 
-        autoToggle = IToggle(this)
-        autoSub = sub()
-        list.addView(row("Follow sunrise / sunset", autoSub, autoToggle, null) {
-            cfg.autoSun = !cfg.autoSun
-            changed()
-            select(Detail.OVERVIEW)
+        panel.addView(View(this), LinearLayout.LayoutParams(-1, 0, 1f))
+        panel.addView(TextClock(this).apply {
+            format24Hour = "HH:mm"
+            format12Hour = "HH:mm"
+            textSize = 30f
+            setTextColor(IDrive.TITLE)
+            setPadding(dp(24), 0, dp(24), 0)
         })
-
-        autoRows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        sunSub = sub()
-        autoRows.addView(row("Sunrise / sunset today", sunSub, null, null) { select(Detail.OVERVIEW) })
-        offsetSub = sub()
-        autoRows.addView(row("Switch to night", offsetSub, stepper(), null, null))
-        locSub = sub()
-        autoRows.addView(row("Location", locSub, chevron(), null) { editLocation() })
-        list.addView(autoRows)
-
-        manualRows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        dayStartSub = sub()
-        manualRows.addView(row("Day starts", dayStartSub, chevron(), null) {
-            pickTime(cfg.dayStartMin) { cfg.dayStartMin = it }
+        panel.addView(TextView(this).apply {
+            text = "DayNight v${Updater.currentName(this@MainActivity)}"
+            textSize = 13f
+            setTextColor(IDrive.MUTED)
+            setPadding(dp(24), dp(2), dp(24), 0)
         })
-        nightStartSub = sub()
-        manualRows.addView(row("Night starts", nightStartSub, chevron(), null) {
-            pickTime(cfg.nightStartMin) { cfg.nightStartMin = it }
-        })
-        list.addView(manualRows)
-
-        permSub = sub()
-        list.addView(row("Display settings permission", permSub, chevron(), null) {
-            startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName")))
-        })
-
-        updateSub = sub()
-        list.addView(row("Software update", updateSub, chevron(), Detail.UPDATE) { select(Detail.UPDATE) })
-
-        panel.addView(ScrollView(this).apply { addView(list) }, LinearLayout.LayoutParams(-1, 0, 1f))
         return panel
     }
 
-    // ================= right panel =================
+    private fun menuRow(t: String, subView: TextView, p: Page): View {
+        val wrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val line = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(24), dp(12), dp(16), dp(12))
+            minimumHeight = dp(80)
+            background = rowBackground()
+            isClickable = true
+            setOnClickListener { select(p) }
+        }
+        val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        texts.addView(title(t))
+        texts.addView(subView)
+        line.addView(texts, LinearLayout.LayoutParams(0, -2, 1f))
+        line.addView(chevron())
+        menuLines[p] = line
+        wrap.addView(line)
+        wrap.addView(divider())
+        return wrap
+    }
 
-    private fun buildRightPanel(): View {
-        val right = FrameLayout(this)
-        val top = LinearLayout(this).apply {
+    private fun select(p: Page) {
+        page = p
+        for ((key, v) in menuLines) v.isSelected = key == p
+        refreshMenu()
+        showPage()
+    }
+
+    private fun refreshMenu() {
+        daySub.text = "${cfg.dayPct}% · ${timeoutShort(cfg.dayTimeoutOn, cfg.dayTimeoutMs)}"
+        nightSub.text = "${cfg.nightPct}% · ${timeoutShort(cfg.nightTimeoutOn, cfg.nightTimeoutMs)}"
+        val l = latest
+        settingsSub.text = when {
+            !Engine.canWrite(this) -> "Permission needed"
+            l != null && l.code > Updater.currentCode(this) -> "Update available"
+            cfg.autoSun -> "Follow sun"
+            else -> "Fixed times"
+        }
+    }
+
+    private fun timeoutShort(on: Boolean, ms: Int) = if (on) Engine.timeoutLabel(ms) else "Screen on"
+
+    private fun showPage() {
+        val keepScroll = (detailBox.getChildAt(0) as? ScrollView)?.scrollY ?: 0
+        detailBox.removeAllViews()
+        previewBtn = null
+        val v = when (page) {
+            Page.DAY -> periodPage(day = true)
+            Page.NIGHT -> periodPage(day = false)
+            Page.SETTINGS -> settingsPage()
+        }
+        val scroll = ScrollView(this).apply { addView(v) }
+        detailBox.addView(scroll, FrameLayout.LayoutParams(-1, -1))
+        scroll.post { scroll.scrollTo(0, keepScroll) }
+    }
+
+    // ================= Day / Night page =================
+
+    private fun periodPage(day: Boolean): View {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+        // header: label + preview button
+        val head = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        top.addView(TextView(this).apply {
-            text = "DayNight"
-            textSize = 16f
-            setTextColor(IDrive.MUTED)
-            setPadding(0, 0, dp(16), 0)
-        })
-        top.addView(TextClock(this).apply {
-            format24Hour = "HH:mm"
-            format12Hour = "HH:mm"
-            textSize = 20f
-            setTextColor(IDrive.TITLE)
-        })
-        right.addView(top, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END))
-
-        detailBox = FrameLayout(this)
-        right.addView(detailBox, FrameLayout.LayoutParams(-1, -1).apply {
-            topMargin = dp(40); leftMargin = dp(32)
-        })
-        return right
-    }
-
-    private fun select(d: Detail) {
-        detail = d
-        for ((key, v) in rowLines) v.isSelected = key == d
-        showDetail()
-    }
-
-    private fun showDetail() {
-        detailBox.removeAllViews()
-        val v = when (detail) {
-            Detail.OVERVIEW -> overviewView()
-            Detail.DAY_BRI -> brightnessView(day = true)
-            Detail.NIGHT_BRI -> brightnessView(day = false)
-            Detail.DAY_TIMEOUT -> timeoutView(day = true)
-            Detail.NIGHT_TIMEOUT -> timeoutView(day = false)
-            Detail.UPDATE -> updateView()
-        }
-        detailBox.addView(v, FrameLayout.LayoutParams(-1, -1))
-    }
-
-    private fun overviewView(): View {
-        val box = FrameLayout(this)
-        val centre = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-        }
-        val isNightNow = Engine.isNight(this)
-        centre.addView(ModeIcon(this).apply { night = isNightNow }, LinearLayout.LayoutParams(dp(200), dp(200)))
-        centre.addView(TextView(this).apply {
-            text = if (isNightNow) "Night · ${cfg.nightPct}%" else "Day · ${cfg.dayPct}%"
-            textSize = 26f
-            setTextColor(IDrive.TITLE)
-            gravity = Gravity.CENTER
-        })
-        val next = Engine.nextSwitch(this).format(DateTimeFormatter.ofPattern("HH:mm"))
-        val allowed = Engine.canWrite(this)
-        centre.addView(TextView(this).apply {
-            text = if (allowed) "Switches to ${if (isNightNow) "day" else "night"} at $next"
-            else "Permission needed to change brightness"
-            textSize = 16f
-            setTextColor(IDrive.MUTED)
-            gravity = Gravity.CENTER
-            setPadding(0, dp(4), 0, 0)
-        })
-        box.addView(centre, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
-
-        val bottom = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-        }
-        bottom.addView(pill("Preview day") { preview(cfg.dayPct) })
-        bottom.addView(View(this), LinearLayout.LayoutParams(dp(24), 1))
-        bottom.addView(pill("Preview night") { preview(cfg.nightPct) })
-        box.addView(bottom, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
-        return box
-    }
-
-    private fun brightnessView(day: Boolean): View {
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(dp(16), 0, dp(16), 0)
-        }
-        box.addView(ModeIcon(this).apply { night = !day }, LinearLayout.LayoutParams(dp(110), dp(110)))
-        box.addView(TextView(this).apply {
+        head.addView(ModeIcon(this).apply { night = !day }, LinearLayout.LayoutParams(dp(56), dp(56)))
+        head.addView(TextView(this).apply {
             text = if (day) "Day brightness" else "Night brightness"
-            textSize = 20f
-            setTextColor(IDrive.MUTED)
-            gravity = Gravity.CENTER
-        })
+            textSize = 22f
+            setTextColor(IDrive.TITLE)
+            setPadding(dp(12), 0, 0, 0)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        val pv = pill(if (previewLeft > 0) "◷  Previewing $previewLeft…" else "◉  Preview 5 s") {
+            startPreview(if (day) cfg.dayPct else cfg.nightPct)
+        }
+        previewBtn = pv
+        head.addView(pv)
+        box.addView(head)
+
         val value = TextView(this).apply {
             text = "${if (day) cfg.dayPct else cfg.nightPct}%"
-            textSize = 60f
+            textSize = 56f
             setTextColor(IDrive.TITLE)
             gravity = Gravity.CENTER
         }
-        box.addView(value)
+        box.addView(value, LinearLayout.LayoutParams(-1, -2))
 
         val seek = slider(if (day) cfg.dayPct else cfg.nightPct)
         fun applyLevel(p: Int) {
             val v = p.coerceIn(0, 100)
             if (day) cfg.dayPct = v else cfg.nightPct = v
             value.text = "$v%"
-            daySub.text = "${cfg.dayPct}%"
-            nightSub.text = "${cfg.nightPct}%"
+            refreshMenu()
             Engine.setBrightness(this, v)
             handler.removeCallbacks(revert)
             handler.postDelayed(revert, 2000)
@@ -313,116 +268,113 @@ class MainActivity : Activity() {
             override fun onStartTrackingTouch(s: SeekBar?) {}
             override fun onStopTrackingTouch(s: SeekBar?) {}
         })
-
         val line = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(16), 0, dp(8))
+            setPadding(0, dp(4), 0, dp(16))
         }
-        line.addView(roundButton("−") {
-            seek.progress = (seek.progress - 5).coerceIn(0, 100)
-            applyLevel(seek.progress)
+        line.addView(roundButton("−", 64) {
+            seek.progress = (seek.progress - 5).coerceIn(0, 100); applyLevel(seek.progress)
         }, LinearLayout.LayoutParams(dp(64), dp(64)))
         line.addView(seek, LinearLayout.LayoutParams(0, dp(56), 1f).apply {
             leftMargin = dp(12); rightMargin = dp(12)
         })
-        line.addView(roundButton("+") {
-            seek.progress = (seek.progress + 5).coerceIn(0, 100)
-            applyLevel(seek.progress)
+        line.addView(roundButton("+", 64) {
+            seek.progress = (seek.progress + 5).coerceIn(0, 100); applyLevel(seek.progress)
         }, LinearLayout.LayoutParams(dp(64), dp(64)))
         box.addView(line, LinearLayout.LayoutParams(-1, -2))
+        box.addView(divider(0))
 
-        box.addView(TextView(this).apply {
-            text = "The screen shows the new level while you adjust it"
-            textSize = 14f
-            setTextColor(IDrive.MUTED)
-            gravity = Gravity.CENTER
+        // screen timeout
+        val on = if (day) cfg.dayTimeoutOn else cfg.nightTimeoutOn
+        val toggle = IToggle(this).apply { checked = on }
+        box.addView(row("Screen timeout", if (on) "Turns the screen off when not touched" else "Off · screen stays on", toggle) {
+            if (day) cfg.dayTimeoutOn = !cfg.dayTimeoutOn else cfg.nightTimeoutOn = !cfg.nightTimeoutOn
+            changed()
         })
+        if (on) {
+            val ms = if (day) cfg.dayTimeoutMs else cfg.nightTimeoutMs
+            box.addView(row("Turn screen off after", Engine.timeoutLabel(ms), stepper(
+                minus = {
+                    if (day) cfg.dayTimeoutMs = Engine.stepTimeout(cfg.dayTimeoutMs, -1)
+                    else cfg.nightTimeoutMs = Engine.stepTimeout(cfg.nightTimeoutMs, -1)
+                    changed()
+                },
+                plus = {
+                    if (day) cfg.dayTimeoutMs = Engine.stepTimeout(cfg.dayTimeoutMs, 1)
+                    else cfg.nightTimeoutMs = Engine.stepTimeout(cfg.nightTimeoutMs, 1)
+                    changed()
+                }
+            ), null))
+        }
         return box
     }
 
-    private fun timeoutView(day: Boolean): View {
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), 0, dp(16), 0)
-        }
+    // ================= Settings page =================
+
+    private fun settingsPage(): View {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         box.addView(TextView(this).apply {
-            text = if (day) "Day screen timeout" else "Night screen timeout"
+            text = "Settings"
             textSize = 22f
             setTextColor(IDrive.TITLE)
+            setPadding(0, dp(8), 0, dp(8))
         })
-        box.addView(TextView(this).apply {
-            text = "Turn the screen off after no touch for…"
-            textSize = 15f
-            setTextColor(IDrive.MUTED)
-            setPadding(0, dp(2), 0, dp(8))
-        })
-        val current = if (day) cfg.dayTimeoutMs else cfg.nightTimeoutMs
-        val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val opts = Engine.TIMEOUT_OPTIONS
-        var i = 0
-        while (i < opts.size) {
-            val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            for (j in 0..1) {
-                if (i + j >= opts.size) break
-                val ms = opts[i + j]
-                r.addView(option(Engine.timeoutLabel(ms), ms == current) {
-                    if (day) cfg.dayTimeoutMs = ms else cfg.nightTimeoutMs = ms
-                    changed()
-                    showDetail()
-                }, LinearLayout.LayoutParams(0, dp(60), 1f).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) })
-            }
-            grid.addView(r)
-            i += 2
-        }
-        box.addView(grid)
-        box.addView(TextView(this).apply {
-            text = "Test a short time while parked first, to make sure a touch or the iDrive knob wakes the screen."
-            textSize = 13f
-            setTextColor(IDrive.MUTED)
-            setPadding(0, dp(8), 0, 0)
-        })
-        return ScrollView(this).apply { addView(box) }
-    }
 
-    private fun updateView(): View {
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(dp(16), 0, dp(16), 0)
+        val today = LocalDate.now()
+        val zone = ZoneId.systemDefault()
+        val rise = Sun.minutes(today, cfg.lat, cfg.lon, true, zone)
+        val set = Sun.minutes(today, cfg.lat, cfg.lon, false, zone)
+        val sunText = if (rise != null && set != null) "${Engine.fmt(rise)} / ${Engine.fmt(set)} today" else "On"
+
+        box.addView(row(
+            "Follow sunrise / sunset",
+            if (cfg.autoSun) sunText else "Off · fixed times",
+            IToggle(this).apply { checked = cfg.autoSun }
+        ) {
+            cfg.autoSun = !cfg.autoSun
+            changed()
+        })
+
+        if (cfg.autoSun) {
+            val off = cfg.sunOffsetMin
+            val offText = when {
+                off == 0 -> "At sunset"
+                off > 0 -> "$off min after sunset"
+                else -> "${-off} min before sunset"
+            }
+            box.addView(row("Switch-to-night delay", offText, stepper(
+                minus = { cfg.sunOffsetMin = (cfg.sunOffsetMin - 5).coerceIn(-120, 120); changed() },
+                plus = { cfg.sunOffsetMin = (cfg.sunOffsetMin + 5).coerceIn(-120, 120); changed() }
+            ), null))
+            box.addView(row("Location", String.format("%.4f, %.4f", cfg.lat, cfg.lon), chevron()) {
+                editLocation()
+            })
+        } else {
+            box.addView(row("Day starts", Engine.fmt(cfg.dayStartMin), chevron()) {
+                pickTime(cfg.dayStartMin) { cfg.dayStartMin = it }
+            })
+            box.addView(row("Night starts", Engine.fmt(cfg.nightStartMin), chevron()) {
+                pickTime(cfg.nightStartMin) { cfg.nightStartMin = it }
+            })
         }
-        box.addView(TextView(this).apply {
-            text = "Software update"
-            textSize = 24f
-            setTextColor(IDrive.TITLE)
-            gravity = Gravity.CENTER
+
+        val ok = Engine.canWrite(this)
+        box.addView(row("Permission", if (ok) "Allowed" else "Tap to allow (required)", chevron()) {
+            startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName")))
         })
-        val installed = Updater.currentName(this)
-        box.addView(TextView(this).apply {
-            text = "Installed: v$installed"
-            textSize = 17f
-            setTextColor(IDrive.MUTED)
-            gravity = Gravity.CENTER
-            setPadding(0, dp(8), 0, 0)
-        })
-        box.addView(TextView(this).apply {
-            text = updateStatus
-            textSize = 18f
-            setTextColor(IDrive.VALUE)
-            gravity = Gravity.CENTER
-            setPadding(0, dp(12), 0, dp(20))
-        })
-        val buttons = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-        }
-        buttons.addView(pill("Check for updates") { checkUpdate(silent = false) })
+
         val l = latest
-        if (l != null && l.code > Updater.currentCode(this)) {
-            buttons.addView(View(this), LinearLayout.LayoutParams(dp(24), 1))
-            buttons.addView(pill("Install v${l.name}") { installUpdate(l) })
+        val hasNew = l != null && l.code > Updater.currentCode(this)
+        val updText = when {
+            busy || updateStatus.isNotEmpty() && !hasNew -> updateStatus.ifEmpty { "v${Updater.currentName(this)}" }
+            hasNew -> "v${l!!.name} available · tap to install"
+            else -> "v${Updater.currentName(this)} · tap to check"
         }
-        box.addView(buttons)
+        box.addView(row("Software update", updText, chevron()) {
+            val r = latest
+            if (r != null && r.code > Updater.currentCode(this)) installUpdate(r) else checkUpdate(silent = false)
+        })
         return box
     }
 
@@ -430,56 +382,27 @@ class MainActivity : Activity() {
 
     private fun changed() {
         if (Engine.canWrite(this)) Engine.run(this)
-        refresh()
+        refreshMenu()
+        showPage()
     }
 
-    private fun preview(pct: Int) {
+    private fun startPreview(pct: Int) {
         if (!Engine.setBrightness(this, pct)) {
-            toast("Allow \"Display settings permission\" first")
+            toast("Allow Permission in Settings first")
             return
         }
         handler.removeCallbacks(revert)
-        handler.postDelayed(revert, 5000)
-        toast("Previewing for 5 seconds")
-    }
-
-    private fun refresh() {
-        val ok = Engine.canWrite(this)
-        daySub.text = "${cfg.dayPct}%"
-        nightSub.text = "${cfg.nightPct}%"
-        dayToSub.text = Engine.timeoutLabel(cfg.dayTimeoutMs)
-        nightToSub.text = Engine.timeoutLabel(cfg.nightTimeoutMs)
-        autoToggle.checked = cfg.autoSun
-        autoSub.text = if (cfg.autoSun) "On · calculated offline" else "Off · fixed times"
-        autoRows.visibility = if (cfg.autoSun) View.VISIBLE else View.GONE
-        manualRows.visibility = if (cfg.autoSun) View.GONE else View.VISIBLE
-
-        val today = LocalDate.now()
-        val zone = ZoneId.systemDefault()
-        val rise = Sun.minutes(today, cfg.lat, cfg.lon, true, zone)
-        val set = Sun.minutes(today, cfg.lat, cfg.lon, false, zone)
-        sunSub.text = if (rise != null && set != null) "${Engine.fmt(rise)}  /  ${Engine.fmt(set)}" else "-"
-        val off = cfg.sunOffsetMin
-        offsetSub.text = when {
-            off == 0 -> "At sunset"
-            off > 0 -> "$off min after sunset"
-            else -> "${-off} min before sunset"
-        }
-        locSub.text = String.format("%.4f, %.4f", cfg.lat, cfg.lon)
-        dayStartSub.text = Engine.fmt(cfg.dayStartMin)
-        nightStartSub.text = Engine.fmt(cfg.nightStartMin)
-        permSub.text = if (ok) "Allowed" else "Tap to allow (required)"
-        val l = latest
-        updateSub.text = if (l != null && l.code > Updater.currentCode(this))
-            "v${l.name} available" else "v${Updater.currentName(this)}"
-        if (::detailBox.isInitialized && detail == Detail.OVERVIEW) showDetail()
+        handler.removeCallbacks(previewTick)
+        previewLeft = 5
+        previewBtn?.text = "◷  Previewing 5…"
+        handler.postDelayed(previewTick, 1000)
     }
 
     private fun checkUpdate(silent: Boolean) {
         if (busy) return
         busy = true
         updateStatus = "Checking…"
-        if (detail == Detail.UPDATE) showDetail()
+        if (page == Page.SETTINGS) showPage()
         Thread {
             var result: Updater.Release? = null
             var err: String? = null
@@ -493,13 +416,13 @@ class MainActivity : Activity() {
                 val r = result
                 if (r != null) {
                     latest = r
-                    updateStatus = if (r.code > Updater.currentCode(this))
-                        "New version v${r.name} is available" else "You have the latest version"
+                    updateStatus = if (r.code > Updater.currentCode(this)) "" else
+                        "v${Updater.currentName(this)} · up to date"
                 } else {
                     updateStatus = if (silent) "" else "Could not check: $err"
                 }
-                refresh()
-                if (detail == Detail.UPDATE) showDetail()
+                refreshMenu()
+                if (page == Page.SETTINGS) showPage()
             }
         }.start()
     }
@@ -507,22 +430,20 @@ class MainActivity : Activity() {
     private fun installUpdate(r: Updater.Release) {
         if (busy) return
         if (!packageManager.canRequestPackageInstalls()) {
-            toast("Allow this app to install updates, then tap Install again")
-            startActivity(
-                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))
-            )
+            toast("Allow this app to install updates, then tap again")
+            startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
             return
         }
         busy = true
         updateStatus = "Downloading…"
-        showDetail()
+        showPage()
         Thread {
             var err: String? = null
             try {
                 Updater.install(this, r) { pct ->
                     runOnUiThread {
                         updateStatus = "Downloading… $pct%"
-                        if (detail == Detail.UPDATE) showDetail()
+                        if (page == Page.SETTINGS) showPage()
                     }
                 }
             } catch (e: Exception) {
@@ -531,7 +452,7 @@ class MainActivity : Activity() {
             runOnUiThread {
                 busy = false
                 updateStatus = if (err == null) "Confirm the install on screen" else "Update failed: $err"
-                if (detail == Detail.UPDATE) showDetail()
+                if (page == Page.SETTINGS) showPage()
             }
         }.start()
     }
@@ -591,6 +512,13 @@ class MainActivity : Activity() {
         setTextColor(IDrive.MUTED)
     }
 
+    private fun divider(inset: Int = 24) = View(this).apply {
+        setBackgroundColor(IDrive.DIVIDER)
+        layoutParams = LinearLayout.LayoutParams(-1, dp(1)).apply {
+            leftMargin = dp(inset); rightMargin = dp(inset)
+        }
+    }
+
     private fun highlight() = GradientDrawable(
         GradientDrawable.Orientation.LEFT_RIGHT,
         intArrayOf(IDrive.ACCENT, Color.parseColor("#B04A3C8A"), Color.parseColor("#403C7DFF"))
@@ -602,17 +530,18 @@ class MainActivity : Activity() {
         addState(intArrayOf(), ColorDrawable(Color.TRANSPARENT))
     }
 
-    private fun row(t: String, subView: TextView, trailing: View?, key: Detail?, onClick: (() -> Unit)?): View {
+    /** A right-panel row: title, orange value, optional trailing control. */
+    private fun row(t: String, value: String, trailing: View?, onClick: (() -> Unit)?): View {
         val wrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val line = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(24), dp(12), dp(20), dp(12))
+            setPadding(dp(12), dp(12), dp(12), dp(12))
             minimumHeight = dp(76)
         }
         val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         texts.addView(title(t))
-        texts.addView(subView)
+        texts.addView(sub().apply { text = value })
         line.addView(texts, LinearLayout.LayoutParams(0, -2, 1f))
         if (trailing != null) line.addView(trailing)
         if (onClick != null) {
@@ -620,14 +549,8 @@ class MainActivity : Activity() {
             line.isClickable = true
             line.setOnClickListener { onClick() }
         }
-        if (key != null) rowLines[key] = line
         wrap.addView(line)
-        wrap.addView(View(this).apply {
-            setBackgroundColor(IDrive.DIVIDER)
-            layoutParams = LinearLayout.LayoutParams(-1, dp(1)).apply {
-                leftMargin = dp(24); rightMargin = dp(24)
-            }
-        })
+        wrap.addView(divider(0))
         return wrap
     }
 
@@ -661,9 +584,9 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun roundButton(label: String, onClick: () -> Unit) = TextView(this).apply {
+    private fun roundButton(label: String, sizeDp: Int, onClick: () -> Unit) = TextView(this).apply {
         text = label
-        textSize = 30f
+        textSize = if (sizeDp >= 60) 30f else 24f
         setTextColor(IDrive.TITLE)
         gravity = Gravity.CENTER
         background = StateListDrawable().apply {
@@ -677,59 +600,31 @@ class MainActivity : Activity() {
         setOnClickListener { onClick() }
     }
 
-    private fun option(label: String, chosen: Boolean, onClick: () -> Unit) = TextView(this).apply {
-        text = label
-        textSize = 18f
-        gravity = Gravity.CENTER
-        setTextColor(if (chosen) Color.WHITE else IDrive.TITLE)
-        val normal: Drawable = if (chosen) highlight().apply { cornerRadius = dpf(4f) }
-        else GradientDrawable().apply {
-            setColor(Color.parseColor("#661B2A4F"))
-            setStroke(dp(1), IDrive.PANEL_EDGE)
-            cornerRadius = dpf(4f)
-        }
-        background = StateListDrawable().apply {
-            addState(intArrayOf(android.R.attr.state_pressed), highlight().apply { cornerRadius = dpf(4f) })
-            addState(intArrayOf(), normal)
-        }
-        setOnClickListener { onClick() }
-    }
-
-    private fun stepper(): View {
+    private fun stepper(minus: () -> Unit, plus: () -> Unit): View {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val minus = roundButton("−") {
-            cfg.sunOffsetMin = (cfg.sunOffsetMin - 5).coerceIn(-120, 120)
-            changed()
-        }
-        val plus = roundButton("+") {
-            cfg.sunOffsetMin = (cfg.sunOffsetMin + 5).coerceIn(-120, 120)
-            changed()
-        }
-        minus.textSize = 24f
-        plus.textSize = 24f
-        box.addView(minus, LinearLayout.LayoutParams(dp(48), dp(48)))
-        box.addView(View(this), LinearLayout.LayoutParams(dp(12), 1))
-        box.addView(plus, LinearLayout.LayoutParams(dp(48), dp(48)))
+        box.addView(roundButton("−", 52, minus), LinearLayout.LayoutParams(dp(52), dp(52)))
+        box.addView(View(this), LinearLayout.LayoutParams(dp(14), 1))
+        box.addView(roundButton("+", 52, plus), LinearLayout.LayoutParams(dp(52), dp(52)))
         return box
     }
 
     private fun pill(label: String, onClick: () -> Unit) = TextView(this).apply {
         text = label
-        textSize = 17f
+        textSize = 16f
         setTypeface(typeface, Typeface.BOLD)
         setTextColor(IDrive.TITLE)
         gravity = Gravity.CENTER
-        setPadding(dp(28), dp(14), dp(28), dp(14))
+        setPadding(dp(20), dp(12), dp(20), dp(12))
         background = StateListDrawable().apply {
             addState(intArrayOf(android.R.attr.state_pressed), GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(IDrive.ACCENT_BLUE, IDrive.ACCENT)
             ).apply { cornerRadius = dpf(4f) })
             addState(intArrayOf(), GradientDrawable().apply {
                 setColor(Color.parseColor("#661B2A4F"))
-                setStroke(dp(1), IDrive.PANEL_EDGE)
+                setStroke(dp(1), IDrive.CHEVRON)
                 cornerRadius = dpf(4f)
             })
         }
