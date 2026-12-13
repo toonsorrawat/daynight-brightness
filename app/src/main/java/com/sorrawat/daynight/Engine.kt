@@ -73,6 +73,13 @@ class Config(ctx: Context) {
     var nightTimeoutMs: Int
         get() = p.getInt("nightTimeoutV2", 5 * 60_000)
         set(v) = p.edit().putInt("nightTimeoutV2", v).apply()
+    /** Brightness while the headlights are on. */
+    var dayHlPct: Int
+        get() = p.getInt("dayHlPct", 60)
+        set(v) = p.edit().putInt("dayHlPct", v).apply()
+    var nightHlPct: Int
+        get() = p.getInt("nightHlPct", 3)
+        set(v) = p.edit().putInt("nightHlPct", v).apply()
     var dayTimeoutOn: Boolean
         get() = p.getBoolean("dayTimeoutOn", false)
         set(v) = p.edit().putBoolean("dayTimeoutOn", v).apply()
@@ -183,12 +190,22 @@ object Engine {
     }
 
     /** Apply the brightness for the current period and schedule the next switch. */
-    fun run(ctx: Context) {
+    /** Brightness for the current period and headlight state. */
+    fun targetPct(ctx: Context, night: Boolean = isNight(ctx), headlights: Boolean = MonitorState.headlightsOn()): Int {
         val c = Config(ctx)
-        val night = isNight(ctx)
-        setBrightness(ctx, if (night) c.nightPct else c.dayPct)
+        return when {
+            night && headlights -> c.nightHlPct
+            night -> c.nightPct
+            headlights -> c.dayHlPct
+            else -> c.dayPct
+        }
+    }
+
+    /** Apply the brightness for the current period/headlights and schedule the next switch. */
+    fun run(ctx: Context) {
+        setBrightness(ctx, targetPct(ctx))
         // Android's own screen timeout makes the KSW screen show "No Signal",
-        // so make sure it stays at "never" (undoes the earlier test builds).
+        // so keep it at "never"; MonitorService handles screen-off via the KSW command.
         setTimeout(ctx, NEVER)
         scheduleNext(ctx)
     }

@@ -30,7 +30,7 @@ import java.time.ZoneId
 
 class MainActivity : Activity() {
 
-    private enum class Page { DAY, NIGHT, SETTINGS, TEST }
+    private enum class Page { DAY, NIGHT, SETTINGS }
 
     private lateinit var cfg: Config
     private val handler = Handler(Looper.getMainLooper())
@@ -100,8 +100,14 @@ class MainActivity : Activity() {
         setContentView(root)
     }
 
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        MonitorState.touch()
+    }
+
     override fun onResume() {
         super.onResume()
+        MonitorService.start(this)
         if (Engine.canWrite(this)) Engine.run(this)
         select(page)
         if (!checkedThisSession) {
@@ -143,7 +149,6 @@ class MainActivity : Activity() {
         panel.addView(menuRow("Night", nightSub, Page.NIGHT))
         settingsSub = sub()
         panel.addView(menuRow("Settings", settingsSub, Page.SETTINGS))
-        panel.addView(menuRow("KSW test", sub().apply { text = "Status recorder" }, Page.TEST))
 
         panel.addView(View(this), LinearLayout.LayoutParams(-1, 0, 1f))
         panel.addView(TextClock(this).apply {
@@ -196,8 +201,8 @@ class MainActivity : Activity() {
     }
 
     private fun refreshMenu() {
-        daySub.text = "${cfg.dayPct}%"
-        nightSub.text = "${cfg.nightPct}%"
+        daySub.text = "${cfg.dayPct}% · ${cfg.dayHlPct}%" + if (cfg.dayTimeoutOn) " · ${Engine.timeoutLabel(cfg.dayTimeoutMs)}" else ""
+        nightSub.text = "${cfg.nightPct}% · ${cfg.nightHlPct}%" + if (cfg.nightTimeoutOn) " · ${Engine.timeoutLabel(cfg.nightTimeoutMs)}" else ""
         val l = latest
         settingsSub.text = when {
             !Engine.canWrite(this) -> "Permission needed"
@@ -215,7 +220,6 @@ class MainActivity : Activity() {
             Page.DAY -> periodPage(day = true)
             Page.NIGHT -> periodPage(day = false)
             Page.SETTINGS -> settingsPage()
-            Page.TEST -> testPage()
         }
         val scroll = ScrollView(this).apply { addView(v) }
         detailBox.addView(scroll, FrameLayout.LayoutParams(-1, -1))
@@ -227,14 +231,13 @@ class MainActivity : Activity() {
     private fun periodPage(day: Boolean): View {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
-        // header: label + preview button
         val head = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        head.addView(ModeIcon(this).apply { night = !day }, LinearLayout.LayoutParams(dp(56), dp(56)))
+        head.addView(ModeIcon(this).apply { night = !day }, LinearLayout.LayoutParams(dp(48), dp(48)))
         head.addView(TextView(this).apply {
-            text = if (day) "Day brightness" else "Night brightness"
+            text = if (day) "Day" else "Night"
             textSize = 22f
             typeface = IDrive.MEDIUM
             setTextColor(IDrive.TITLE)
@@ -247,19 +250,81 @@ class MainActivity : Activity() {
         head.addView(pv)
         box.addView(head)
 
+        box.addView(levelBlock(
+            "Headlights off",
+            get = { if (day) cfg.dayPct else cfg.nightPct },
+            set = { if (day) cfg.dayPct = it else cfg.nightPct = it }
+        ))
+        box.addView(levelBlock(
+            "Headlights on",
+            get = { if (day) cfg.dayHlPct else cfg.nightHlPct },
+            set = { if (day) cfg.dayHlPct = it else cfg.nightHlPct = it }
+        ))
+        box.addView(divider(0))
+
+        val on = if (day) cfg.dayTimeoutOn else cfg.nightTimeoutOn
+        box.addView(row(
+            "Screen timeout",
+            if (on) "Turns the screen off when not used · never while reversing" else "Off · screen stays on",
+            IToggle(this).apply { checked = on }
+        ) {
+            if (day) cfg.dayTimeoutOn = !cfg.dayTimeoutOn else cfg.nightTimeoutOn = !cfg.nightTimeoutOn
+            MonitorState.touch()
+            changed()
+        })
+        if (on) {
+            val ms = if (day) cfg.dayTimeoutMs else cfg.nightTimeoutMs
+            box.addView(row("Turn screen off after", Engine.timeoutLabel(ms), stepper(
+                minus = {
+                    if (day) cfg.dayTimeoutMs = Engine.stepTimeout(cfg.dayTimeoutMs, -1)
+                    else cfg.nightTimeoutMs = Engine.stepTimeout(cfg.nightTimeoutMs, -1)
+                    MonitorState.touch(); changed()
+                },
+                plus = {
+                    if (day) cfg.dayTimeoutMs = Engine.stepTimeout(cfg.dayTimeoutMs, 1)
+                    else cfg.nightTimeoutMs = Engine.stepTimeout(cfg.nightTimeoutMs, 1)
+                    MonitorState.touch(); changed()
+                }
+            ), null))
+            if (!IdleService.connected) {
+                box.addView(row("Touch detection", "Off · tap to turn on, so touches restart the timer", chevron()) {
+                    toast("Turn on \"DayNight touch detection\"")
+                    startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                })
+            }
+        }
+        return box
+    }
+
+    /** Title + big % + [-] slider [+] for one brightness level. */
+    private fun levelBlock(label: String, get: () -> Int, set: (Int) -> Unit): View {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(10), 0, 0)
+        }
         val value = TextView(this).apply {
-            text = "${if (day) cfg.dayPct else cfg.nightPct}%"
-            textSize = 64f
+            text = "${get()}%"
+            textSize = 34f
             typeface = IDrive.LIGHT
             setTextColor(IDrive.TITLE)
-            gravity = Gravity.CENTER
         }
-        box.addView(value, LinearLayout.LayoutParams(-1, -2))
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.BOTTOM
+        }
+        top.addView(TextView(this).apply {
+            text = label
+            textSize = 17f
+            typeface = IDrive.REGULAR
+            setTextColor(IDrive.MUTED)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        top.addView(value)
+        box.addView(top)
 
-        val seek = slider(if (day) cfg.dayPct else cfg.nightPct)
+        val seek = slider(get())
         fun applyLevel(p: Int) {
             val v = p.coerceIn(0, 100)
-            if (day) cfg.dayPct = v else cfg.nightPct = v
+            set(v)
             value.text = "$v%"
             refreshMenu()
             Engine.setBrightness(this, v)
@@ -276,85 +341,18 @@ class MainActivity : Activity() {
         val line = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(4), 0, dp(16))
+            setPadding(0, 0, 0, dp(6))
         }
-        line.addView(roundButton("−", 64) {
+        line.addView(roundButton("−", 52) {
             seek.progress = (seek.progress - 5).coerceIn(0, 100); applyLevel(seek.progress)
-        }, LinearLayout.LayoutParams(dp(64), dp(64)))
-        line.addView(seek, LinearLayout.LayoutParams(0, dp(56), 1f).apply {
+        }, LinearLayout.LayoutParams(dp(52), dp(52)))
+        line.addView(seek, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
             leftMargin = dp(12); rightMargin = dp(12)
         })
-        line.addView(roundButton("+", 64) {
+        line.addView(roundButton("+", 52) {
             seek.progress = (seek.progress + 5).coerceIn(0, 100); applyLevel(seek.progress)
-        }, LinearLayout.LayoutParams(dp(64), dp(64)))
+        }, LinearLayout.LayoutParams(dp(52), dp(52)))
         box.addView(line, LinearLayout.LayoutParams(-1, -2))
-        return box
-    }
-
-    // ================= KSW test page =================
-
-    private val testTick = object : Runnable {
-        override fun run() {
-            if (page != Page.TEST) return
-            val live = testLive ?: return
-            Thread {
-                val snap = WitsBridge.snapshot()
-                runOnUiThread {
-                    live.text = snap.entries.joinToString("\n") { "${it.key} = ${it.value}" }
-                    testLog?.text = StatusRecorder.lines().takeLast(80).joinToString("\n")
-                        .ifEmpty { "No recording yet" }
-                    testBtn?.text = if (StatusRecorder.running) "Recording… (3 min)" else "Record 3 min"
-                }
-            }.start()
-            handler.postDelayed(this, 1000)
-        }
-    }
-    private var testLive: TextView? = null
-    private var testLog: TextView? = null
-    private var testBtn: TextView? = null
-
-    private fun testPage(): View {
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        box.addView(TextView(this).apply {
-            text = "KSW status recorder"
-            textSize = 22f
-            typeface = IDrive.MEDIUM
-            setTextColor(IDrive.TITLE)
-        })
-        box.addView(TextView(this).apply {
-            text = "Tap Record, then within 3 minutes: headlights on → off, switch to iDrive and turn the knob, " +
-                "switch back to Android, reverse gear on → off. Then come back here and photograph the log."
-            textSize = 14f
-            setTextColor(IDrive.MUTED)
-            setPadding(0, dp(4), 0, dp(10))
-        })
-        val btn = pill(if (StatusRecorder.running) "Recording… (3 min)" else "Record 3 min") {
-            StatusRecorder.start()
-            toast("Recording for 3 minutes")
-        }
-        testBtn = btn
-        box.addView(btn, LinearLayout.LayoutParams(-2, -2))
-        val cols = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(12), 0, 0)
-        }
-        val live = TextView(this).apply {
-            textSize = 14f
-            setTextColor(IDrive.TITLE)
-            typeface = android.graphics.Typeface.MONOSPACE
-        }
-        val log = TextView(this).apply {
-            textSize = 13f
-            setTextColor(IDrive.VALUE)
-            typeface = android.graphics.Typeface.MONOSPACE
-        }
-        testLive = live
-        testLog = log
-        cols.addView(live, LinearLayout.LayoutParams(0, -2, 0.35f))
-        cols.addView(log, LinearLayout.LayoutParams(0, -2, 0.65f))
-        box.addView(cols)
-        handler.removeCallbacks(testTick)
-        handler.post(testTick)
         return box
     }
 

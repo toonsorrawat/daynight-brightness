@@ -8,5 +8,6 @@ import android.content.Intent
 class BrightnessReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         Engine.run(context)
+        MonitorService.start(context)
     }
 }
