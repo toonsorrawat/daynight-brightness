@@ -30,7 +30,7 @@ import java.time.ZoneId
 
 class MainActivity : Activity() {
 
-    private enum class Page { DAY, NIGHT, SETTINGS }
+    private enum class Page { DAY, NIGHT, SETTINGS, TEST }
 
     private lateinit var cfg: Config
     private val handler = Handler(Looper.getMainLooper())
@@ -143,6 +143,7 @@ class MainActivity : Activity() {
         panel.addView(menuRow("Night", nightSub, Page.NIGHT))
         settingsSub = sub()
         panel.addView(menuRow("Settings", settingsSub, Page.SETTINGS))
+        panel.addView(menuRow("KSW test", sub().apply { text = "Status recorder" }, Page.TEST))
 
         panel.addView(View(this), LinearLayout.LayoutParams(-1, 0, 1f))
         panel.addView(TextClock(this).apply {
@@ -214,6 +215,7 @@ class MainActivity : Activity() {
             Page.DAY -> periodPage(day = true)
             Page.NIGHT -> periodPage(day = false)
             Page.SETTINGS -> settingsPage()
+            Page.TEST -> testPage()
         }
         val scroll = ScrollView(this).apply { addView(v) }
         detailBox.addView(scroll, FrameLayout.LayoutParams(-1, -1))
@@ -286,6 +288,73 @@ class MainActivity : Activity() {
             seek.progress = (seek.progress + 5).coerceIn(0, 100); applyLevel(seek.progress)
         }, LinearLayout.LayoutParams(dp(64), dp(64)))
         box.addView(line, LinearLayout.LayoutParams(-1, -2))
+        return box
+    }
+
+    // ================= KSW test page =================
+
+    private val testTick = object : Runnable {
+        override fun run() {
+            if (page != Page.TEST) return
+            val live = testLive ?: return
+            Thread {
+                val snap = WitsBridge.snapshot()
+                runOnUiThread {
+                    live.text = snap.entries.joinToString("\n") { "${it.key} = ${it.value}" }
+                    testLog?.text = StatusRecorder.lines().takeLast(80).joinToString("\n")
+                        .ifEmpty { "No recording yet" }
+                    testBtn?.text = if (StatusRecorder.running) "Recording… (3 min)" else "Record 3 min"
+                }
+            }.start()
+            handler.postDelayed(this, 1000)
+        }
+    }
+    private var testLive: TextView? = null
+    private var testLog: TextView? = null
+    private var testBtn: TextView? = null
+
+    private fun testPage(): View {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        box.addView(TextView(this).apply {
+            text = "KSW status recorder"
+            textSize = 22f
+            typeface = IDrive.MEDIUM
+            setTextColor(IDrive.TITLE)
+        })
+        box.addView(TextView(this).apply {
+            text = "Tap Record, then within 3 minutes: headlights on → off, switch to iDrive and turn the knob, " +
+                "switch back to Android, reverse gear on → off. Then come back here and photograph the log."
+            textSize = 14f
+            setTextColor(IDrive.MUTED)
+            setPadding(0, dp(4), 0, dp(10))
+        })
+        val btn = pill(if (StatusRecorder.running) "Recording… (3 min)" else "Record 3 min") {
+            StatusRecorder.start()
+            toast("Recording for 3 minutes")
+        }
+        testBtn = btn
+        box.addView(btn, LinearLayout.LayoutParams(-2, -2))
+        val cols = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(12), 0, 0)
+        }
+        val live = TextView(this).apply {
+            textSize = 14f
+            setTextColor(IDrive.TITLE)
+            typeface = android.graphics.Typeface.MONOSPACE
+        }
+        val log = TextView(this).apply {
+            textSize = 13f
+            setTextColor(IDrive.VALUE)
+            typeface = android.graphics.Typeface.MONOSPACE
+        }
+        testLive = live
+        testLog = log
+        cols.addView(live, LinearLayout.LayoutParams(0, -2, 0.35f))
+        cols.addView(log, LinearLayout.LayoutParams(0, -2, 0.65f))
+        box.addView(cols)
+        handler.removeCallbacks(testTick)
+        handler.post(testTick)
         return box
     }
 
