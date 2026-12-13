@@ -344,7 +344,7 @@ class MainActivity : Activity() {
                     when {
                         o > 0 -> "+$o min"
                         o < 0 -> "−${-o} min"
-                        else -> "0 min"
+                        else -> "OFF"
                     }
                 },
                 step = { dir ->
@@ -352,7 +352,7 @@ class MainActivity : Activity() {
                     refreshNightAt()
                     if (Engine.canWrite(this)) Engine.run(this)
                 },
-                trailing = nightAt))
+                beforePlus = nightAt))
         } else {
             list.addView(timeRow("dayStart", LineIcon.Kind.SUN, "Day starts",
                 { cfg.dayStartMin }, { cfg.dayStartMin = it }))
@@ -504,8 +504,9 @@ class MainActivity : Activity() {
 
     // ================= view builders =================
 
+    /** All UI text is 2 sp larger than the base sizes used below (big glyphs like › excluded). */
     private fun text(sp: Float, tf: android.graphics.Typeface, color: Int) = TextView(this).apply {
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, sp)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, if (sp < 28f) sp + 2f else sp)
         typeface = tf
         setTextColor(color)
         includeFontPadding = false
@@ -568,7 +569,8 @@ class MainActivity : Activity() {
     private fun stepperRow(
         key: String, icon: LineIcon.Kind, title: String,
         label: () -> String, step: (Int) -> Unit,
-        trailing: View? = null, onCenter: ((TextView) -> Unit)? = null
+        trailing: View? = null, onCenter: ((TextView) -> Unit)? = null,
+        beforePlus: View? = null
     ): View {
         val center = text(22f, IDrive.MEDIUM, IDrive.TEXT).apply {
             text = label()
@@ -581,6 +583,7 @@ class MainActivity : Activity() {
         }
         mid.addView(pmButton("−") { step(-1); center.text = label(); select(key) })
         mid.addView(center, LinearLayout.LayoutParams(0, -2, 1f))
+        if (beforePlus != null) mid.addView(beforePlus, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(12) })
         mid.addView(pmButton("+") { step(1); center.text = label(); select(key) })
         return row(key, icon, title, mid, trailing, null)
     }
