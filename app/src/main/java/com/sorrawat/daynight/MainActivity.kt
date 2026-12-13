@@ -297,7 +297,7 @@ class MainActivity : Activity() {
 
     private fun settingsRows(list: LinearLayout) {
         list.addView(row("sun", LineIcon.Kind.SUNSET, "Sunrise / sunset", options(
-            listOf("OFF", "ON"), if (cfg.autoSun) 1 else 0
+            listOf("OFF", "ON"), if (cfg.autoSun) 1 else 0, { select("sun") }
         ) {
             cfg.autoSun = it == 1
             select("sun")
@@ -331,7 +331,7 @@ class MainActivity : Activity() {
             }
             list.addView(row("location", LineIcon.Kind.PIN, "Location", loc, chevron()) { pickProvince() })
 
-            val nightAt = text(16f, IDrive.REGULAR, IDrive.MUTED).apply { gravity = Gravity.END }
+            val nightAt = text(18f, IDrive.REGULAR, IDrive.MUTED)
             fun refreshNightAt() {
                 val zone = ZoneId.systemDefault()
                 val set = Sun.minutes(LocalDate.now(), cfg.lat, cfg.lon, false, zone)
@@ -352,7 +352,7 @@ class MainActivity : Activity() {
                     refreshNightAt()
                     if (Engine.canWrite(this)) Engine.run(this)
                 },
-                beforePlus = nightAt))
+                extra = nightAt, plusAtEdge = true))
         } else {
             list.addView(timeRow("dayStart", LineIcon.Kind.SUN, "Day starts",
                 { cfg.dayStartMin }, { cfg.dayStartMin = it }))
@@ -407,7 +407,7 @@ class MainActivity : Activity() {
                 set(Math.floorMod(next, 24 * 60))
                 if (Engine.canWrite(this)) Engine.run(this)
             },
-            onCenter = { tv -> center = tv })
+            onCenter = { tv -> center = tv }, plusAtEdge = true)
         center.setOnClickListener {
             select(key)
             TimePickerDialog(
@@ -504,9 +504,9 @@ class MainActivity : Activity() {
 
     // ================= view builders =================
 
-    /** All UI text is 2 sp larger than the base sizes used below (big glyphs like › excluded). */
+    /** All UI text is 4 sp larger than the base sizes used below (big glyphs like › excluded). */
     private fun text(sp: Float, tf: android.graphics.Typeface, color: Int) = TextView(this).apply {
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, if (sp < 28f) sp + 2f else sp)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, if (sp < 28f) sp + 4f else sp)
         typeface = tf
         setTextColor(color)
         includeFontPadding = false
@@ -533,7 +533,7 @@ class MainActivity : Activity() {
             setPadding(dp(14), dp(14), dp(14), dp(14))
             if (onClick != null) {
                 isClickable = true
-                setOnClickListener { onClick() }
+                setOnClickListener { select(key); onClick() }
             }
         }
         lab.addView(LineIcon(this, icon), LinearLayout.LayoutParams(dp(28), dp(28)))
@@ -543,12 +543,12 @@ class MainActivity : Activity() {
             setPadding(dp(12), 0, 0, 0)
         })
         labels[key] = lab
-        line.addView(lab, LinearLayout.LayoutParams(dp(270), -2))
+        line.addView(lab, LinearLayout.LayoutParams(dp(310), -2))
 
         val midBox = FrameLayout(this).apply {
             if (onClick != null) {
                 isClickable = true
-                setOnClickListener { onClick() }
+                setOnClickListener { select(key); onClick() }
             }
         }
         if (middle != null) midBox.addView(middle, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_VERTICAL))
@@ -557,7 +557,7 @@ class MainActivity : Activity() {
         val trail = FrameLayout(this).apply {
             if (onClick != null) {
                 isClickable = true
-                setOnClickListener { onClick() }
+                setOnClickListener { select(key); onClick() }
             }
         }
         if (trailing != null) trail.addView(trailing, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_VERTICAL))
@@ -570,22 +570,34 @@ class MainActivity : Activity() {
         key: String, icon: LineIcon.Kind, title: String,
         label: () -> String, step: (Int) -> Unit,
         trailing: View? = null, onCenter: ((TextView) -> Unit)? = null,
-        beforePlus: View? = null
+        extra: View? = null, plusAtEdge: Boolean = false
     ): View {
         val center = text(22f, IDrive.MEDIUM, IDrive.TEXT).apply {
             text = label()
             gravity = Gravity.CENTER
         }
         onCenter?.invoke(center)
+        val group = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        group.addView(center)
+        if (extra != null) group.addView(extra, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(18) })
         val mid = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
         mid.addView(pmButton("−") { step(-1); center.text = label(); select(key) })
-        mid.addView(center, LinearLayout.LayoutParams(0, -2, 1f))
-        if (beforePlus != null) mid.addView(beforePlus, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(12) })
-        mid.addView(pmButton("+") { step(1); center.text = label(); select(key) })
-        return row(key, icon, title, mid, trailing, null)
+        mid.addView(group, LinearLayout.LayoutParams(0, -2, 1f))
+        val plus = pmButton("+") { step(1); center.text = label(); select(key) }
+        return if (plusAtEdge) {
+            // + sits in the trailing column, lined up with the › of the other rows
+            val edge = FrameLayout(this).apply { addView(plus, FrameLayout.LayoutParams(dp(56), dp(56), Gravity.END or Gravity.CENTER_VERTICAL)) }
+            row(key, icon, title, mid, edge, null)
+        } else {
+            mid.addView(plus)
+            row(key, icon, title, mid, trailing, null)
+        }
     }
 
     /** Frameless − / + that repeats (and speeds up) while held. */
@@ -625,7 +637,7 @@ class MainActivity : Activity() {
     }
 
     /** Text options spread across the row; the chosen one is red (iDrive drive-mode style). */
-    private fun options(items: List<String>, chosen: Int, onPick: (Int) -> Unit): View {
+    private fun options(items: List<String>, chosen: Int, onFlash: (() -> Unit)? = null, onPick: (Int) -> Unit): View {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -637,7 +649,7 @@ class MainActivity : Activity() {
                 letterSpacing = 0.06f
                 gravity = Gravity.CENTER
                 setPadding(0, dp(16), 0, dp(16))
-                setOnClickListener { if (i != chosen) onPick(i) }
+                setOnClickListener { onFlash?.invoke(); if (i != chosen) onPick(i) }
             }, LinearLayout.LayoutParams(0, -2, 1f))
         }
         return box
