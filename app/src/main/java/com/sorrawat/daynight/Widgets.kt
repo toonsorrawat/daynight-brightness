@@ -157,57 +157,76 @@ class LineIcon(ctx: Context, var kind: Kind) : View(ctx) {
     }
 }
 
-/** M-Setup style bar: 11 slanted segments (0..100 % in 10 % steps); unreached ones are base lines. */
+/**
+ * M-Setup style bar: 10 slanted blocks of 10 %; a 5 % remainder shows as a half block,
+ * unreached blocks are base lines. Tap/drag: left half of a block = x5 %, right half = full block,
+ * the strip left of the first block = 0 %.
+ */
 class SegmentBar(ctx: Context) : View(ctx) {
     var value = 0
-        set(v) { field = v.coerceIn(0, 100); invalidate() }
+        set(v) { field = (v.coerceIn(0, 100) / 5) * 5; invalidate() }
     var onChange: ((Int) -> Unit)? = null
 
     private val d = ctx.resources.displayMetrics.density
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = IDrive.TEXT }
     private val empty = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = IDrive.TRACK }
     private val path = Path()
-    private val count = 11
+    private val count = 10
+    private val zero = 14 * d                     // tap strip for 0 %
 
     private fun geom(): FloatArray {
         val h = 18 * d
-        val k = h * 0.466f                       // skew of -25°
+        val k = h * 0.466f                        // skew of -25°
         val gap = 5 * d
-        val w = (width - k - gap * (count - 1)) / count
+        val w = (width - zero - k - gap * (count - 1)) / count
         val bottom = height / 2f + h / 2
         return floatArrayOf(h, k, gap, w, bottom)
     }
 
+    private fun block(c: Canvas, x: Float, w: Float, h: Float, k: Float, bottom: Float) {
+        path.reset()
+        path.moveTo(x, bottom)
+        path.lineTo(x + w, bottom)
+        path.lineTo(x + w + k, bottom - h)
+        path.lineTo(x + k, bottom - h)
+        path.close()
+        c.drawPath(path, fill)
+    }
+
     override fun onDraw(c: Canvas) {
         val (h, k, gap, w, bottom) = geom()
-        val filled = value / 10                  // 0 % → first segment only
+        val full = value / 10
+        val half = value % 10 != 0
         for (i in 0 until count) {
-            val x = i * (w + gap)
-            if (i <= filled) {
-                path.reset()
-                path.moveTo(x, bottom)
-                path.lineTo(x + w, bottom)
-                path.lineTo(x + w + k, bottom - h)
-                path.lineTo(x + k, bottom - h)
-                path.close()
-                c.drawPath(path, fill)
-            } else {
-                c.drawRect(x, bottom - 2 * d, x + w, bottom, empty)
+            val x = zero + i * (w + gap)
+            when {
+                i < full -> block(c, x, w, h, k, bottom)
+                i == full && half -> {
+                    block(c, x, w / 2, h, k, bottom)
+                    c.drawRect(x + w / 2, bottom - 2 * d, x + w, bottom, empty)
+                }
+                else -> c.drawRect(x, bottom - 2 * d, x + w, bottom, empty)
             }
         }
+    }
+
+    private fun valueAt(px: Float): Int {
+        val (_, k, gap, w, _) = geom()
+        val x = px - zero - k / 2
+        if (x < 0) return 0
+        val i = (x / (w + gap)).toInt()
+        if (i >= count) return 100
+        val inBlock = x - i * (w + gap)
+        return i * 10 + if (inBlock < w / 2) 5 else 10
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
                 parent?.requestDisallowInterceptTouchEvent(true)
-                val (_, k, gap, w, _) = geom()
-                val idx = ((e.x - k / 2) / (w + gap)).toInt().coerceIn(0, count - 1)
-                val v = idx * 10
-                if (v != value) {
+                val v = valueAt(e.x)
+                if (v != value || e.actionMasked == MotionEvent.ACTION_DOWN) {
                     value = v
-                    onChange?.invoke(v)
-                } else if (e.actionMasked == MotionEvent.ACTION_DOWN) {
                     onChange?.invoke(v)
                 }
                 return true

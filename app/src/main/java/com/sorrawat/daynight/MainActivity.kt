@@ -243,11 +243,16 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        mid.addView(pmButton("−") { setLevel(get() - 10) })
+        // tap = ±5 %; hold = snap to a full block, then ±10 % per step
+        fun held(dir: Int): Int {
+            val v = get()
+            return if (v % 10 != 0) (if (dir > 0) (v / 10 + 1) * 10 else v / 10 * 10) else v + dir * 10
+        }
+        mid.addView(pmButton("−", { setLevel(held(-1)) }) { setLevel(get() - 5) })
         mid.addView(bar, LinearLayout.LayoutParams(0, dp(44), 1f).apply {
             leftMargin = dp(6); rightMargin = dp(6)
         })
-        mid.addView(pmButton("+") { setLevel(get() + 10) })
+        mid.addView(pmButton("+", { setLevel(held(1)) }) { setLevel(get() + 5) })
         return row(key, icon, label, mid, value, null)
     }
 
@@ -523,7 +528,8 @@ class MainActivity : Activity() {
     }
 
     /** Frameless − / + that repeats (and speeds up) while held. */
-    private fun pmButton(sym: String, action: () -> Unit): TextView {
+    private fun pmButton(sym: String, repeatAction: (() -> Unit)? = null, action: () -> Unit): TextView {
+        val again = repeatAction ?: action
         val tv = text(32f, IDrive.SEMIBOLD, IDrive.TEXT).apply {
             text = sym
             gravity = Gravity.CENTER
@@ -531,7 +537,7 @@ class MainActivity : Activity() {
         var delay = 0L
         val repeat = object : Runnable {
             override fun run() {
-                action()
+                again()
                 delay = (delay * 0.8).toLong().coerceAtLeast(60L)
                 handler.postDelayed(this, delay)
             }

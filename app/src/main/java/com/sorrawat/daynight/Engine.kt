@@ -20,8 +20,8 @@ import kotlin.math.tan
 
 /** Saved settings. */
 class Config(ctx: Context) {
-    /** Brightness is set in 10 % steps; older saved values snap to the nearest step. */
-    private fun r10(v: Int) = ((v.coerceIn(0, 100) + 5) / 10 * 10).coerceAtMost(100)
+    /** Brightness is set in 5 % steps; older saved values snap to the nearest step. */
+    private fun r10(v: Int) = ((v.coerceIn(0, 100) + 2) / 5 * 5).coerceAtMost(100)
 
     private val p: SharedPreferences =
         ctx.getSharedPreferences("config", Context.MODE_PRIVATE)
