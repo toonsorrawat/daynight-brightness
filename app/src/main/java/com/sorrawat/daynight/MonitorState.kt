@@ -8,12 +8,12 @@ object MonitorState {
     @Volatile var ccd: Int = 0
     /** Last time anything showed the screen is being used. */
     @Volatile var lastActivity: Long = System.currentTimeMillis()
-    /** True after we turned the screen off, until the next activity. */
-    @Volatile var screenOffSent: Boolean = false
+    /** Time and result of the last automatic screen-off (for the UI). */
+    @Volatile var lastOffAt: Long = 0
+    @Volatile var lastOffError: String? = null
 
     fun touch() {
         lastActivity = System.currentTimeMillis()
-        screenOffSent = false
     }
 
     fun headlightsOn(): Boolean {

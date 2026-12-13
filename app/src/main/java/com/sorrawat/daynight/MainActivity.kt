@@ -265,7 +265,16 @@ class MainActivity : Activity() {
         val on = if (day) cfg.dayTimeoutOn else cfg.nightTimeoutOn
         box.addView(row(
             "Screen timeout",
-            if (on) "Turns the screen off when not used · never while reversing" else "Off · screen stays on",
+            if (!on) "Off · screen stays on" else {
+                val t = MonitorState.lastOffAt
+                val e = MonitorState.lastOffError
+                when {
+                    e != null -> "Last try failed: $e"
+                    t > 0 -> "Last turned off " + java.time.Instant.ofEpochMilli(t)
+                        .atZone(java.time.ZoneId.systemDefault()).toLocalTime().withNano(0)
+                    else -> "Turns the screen off when not used · never while reversing"
+                }
+            },
             IToggle(this).apply { checked = on }
         ) {
             if (day) cfg.dayTimeoutOn = !cfg.dayTimeoutOn else cfg.nightTimeoutOn = !cfg.nightTimeoutOn

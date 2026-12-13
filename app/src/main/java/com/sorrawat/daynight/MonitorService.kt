@@ -89,15 +89,21 @@ class MonitorService : Service() {
         if (lastTop != null && top != lastTop) MonitorState.touch()
         lastTop = top
 
-        // screen timeout
-        if (ccd == 1 || MonitorState.screenOffSent) return
+        // screen timeout — never while reversing
+        if (ccd == 1) return
         val c = Config(this)
         val night = Engine.isNight(this)
         val on = if (night) c.nightTimeoutOn else c.dayTimeoutOn
         if (!on) return
         val ms = if (night) c.nightTimeoutMs else c.dayTimeoutMs
-        if (System.currentTimeMillis() - MonitorState.lastActivity >= ms) {
-            if (WitsBridge.screenOff() == null) MonitorState.screenOffSent = true
+        val now = System.currentTimeMillis()
+        if (now - MonitorState.lastActivity >= ms) {
+            // Send SCREEN_OFF and restart the countdown. If something we can't see
+            // (iDrive button, KSW wake) turns the screen back on, it goes off again
+            // after the next full period. Re-sending while already off is harmless.
+            MonitorState.lastOffError = WitsBridge.screenOff()
+            MonitorState.lastOffAt = now
+            MonitorState.lastActivity = now
         }
     }
 }
