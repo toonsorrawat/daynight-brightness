@@ -40,18 +40,6 @@ class MainActivity : Activity() {
     private lateinit var header: TextView
     private lateinit var scroll: ScrollView
 
-    // preview
-    private var previewLeft = 0
-    private var previewView: TextView? = null
-    private val previewTick = object : Runnable {
-        override fun run() {
-            previewLeft -= 1
-            paintPreview()
-            if (previewLeft > 0) handler.postDelayed(this, 1000)
-            else if (Engine.canWrite(this@MainActivity)) Engine.run(this@MainActivity)
-        }
-    }
-
     // software update
     private var latest: Updater.Release? = null
     private var updateStatus = ""
@@ -93,6 +81,14 @@ class MainActivity : Activity() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 38f)
             typeface = IDrive.REGULAR
             setTextColor(IDrive.TEXT)
+            val open = Runnable { startActivity(Intent(this@MainActivity, DiagnosticsActivity::class.java)) }
+            setOnTouchListener { _, e ->
+                when (e.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> handler.postDelayed(open, 3000)
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> handler.removeCallbacks(open)
+                }
+                true
+            }
         })
         root.addView(left, LinearLayout.LayoutParams(dp(120), -1))
 
@@ -132,7 +128,6 @@ class MainActivity : Activity() {
     override fun onPause() {
         super.onPause()
         handler.removeCallbacksAndMessages(null)
-        previewLeft = 0
         if (Engine.canWrite(this)) Engine.run(this)
     }
 
@@ -167,7 +162,6 @@ class MainActivity : Activity() {
     private fun rebuild() {
         val keep = scroll.scrollY
         labels.clear()
-        previewView = null
         header.text = page.name
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         when (page) {
@@ -226,17 +220,6 @@ class MainActivity : Activity() {
         list.addView(stepperRow("timeout", LineIcon.Kind.CLOCK, "Screen off",
             label = ::timeoutText, step = ::stepTimeout))
 
-        val pv = text(17f, IDrive.MEDIUM, IDrive.SUB).apply { letterSpacing = 0.06f }
-        previewView = pv
-        paintPreview()
-        list.addView(row("preview", LineIcon.Kind.EYE, "Preview", pv, null) {
-            val pct = if (selected[page] == "on") {
-                if (day) cfg.dayHlPct else cfg.nightHlPct
-            } else {
-                if (day) cfg.dayPct else cfg.nightPct
-            }
-            startPreview(pct)
-        })
     }
 
     private fun levelRow(key: String, icon: LineIcon.Kind, label: String, get: () -> Int, set: (Int) -> Unit): View {
@@ -380,29 +363,6 @@ class MainActivity : Activity() {
     private fun changed() {
         if (Engine.canWrite(this)) Engine.run(this)
         rebuild()
-    }
-
-    private fun paintPreview() {
-        val pv = previewView ?: return
-        if (previewLeft > 0) {
-            pv.text = "$previewLeft S"
-            pv.setTextColor(IDrive.RED)
-        } else {
-            pv.text = "5 S"
-            pv.setTextColor(IDrive.SUB)
-        }
-    }
-
-    private fun startPreview(pct: Int) {
-        if (!Engine.setBrightness(this, pct)) {
-            toast("Allow Permission in Settings first")
-            return
-        }
-        handler.removeCallbacks(revert)
-        handler.removeCallbacks(previewTick)
-        previewLeft = 5
-        paintPreview()
-        handler.postDelayed(previewTick, 1000)
     }
 
     private fun checkUpdate(silent: Boolean) {
