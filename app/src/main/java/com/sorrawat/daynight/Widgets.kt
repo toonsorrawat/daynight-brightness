@@ -41,7 +41,7 @@ object IDrive {
 
 /** Thin line icons drawn on a 24-unit grid. */
 class LineIcon(ctx: Context, var kind: Kind) : View(ctx) {
-    enum class Kind { SUN, MOON, GEAR, BULB, BULB_OFF, CLOCK, SCREEN_OFF, EYE, SUNSET, PIN, SHIELD, DOWNLOAD, TOUCH }
+    enum class Kind { SUN, MOON, GEAR, BULB, BULB_OFF, CLOCK, SCREEN_OFF, EYE, SUNSET, PIN, SHIELD, DOWNLOAD, TOUCH, HOME }
 
     var color: Int = IDrive.ICON
         set(v) { field = v; invalidate() }
@@ -165,6 +165,20 @@ class LineIcon(ctx: Context, var kind: Kind) : View(ctx) {
                 c.drawLine(12f, 4f, 12f, 15f, p)
                 path.moveTo(8f, 11f); path.lineTo(12f, 15f); path.lineTo(16f, 11f)
                 path.moveTo(4f, 17f); path.lineTo(4f, 20f); path.lineTo(20f, 20f); path.lineTo(20f, 17f)
+                c.drawPath(path, p)
+            }
+            Kind.HOME -> {
+                path.moveTo(3.5f, 11.5f)
+                path.lineTo(12f, 4f)
+                path.lineTo(20.5f, 11.5f)
+                path.moveTo(6f, 9.5f)
+                path.lineTo(6f, 20f)
+                path.lineTo(18f, 20f)
+                path.lineTo(18f, 9.5f)
+                path.moveTo(10f, 20f)
+                path.lineTo(10f, 14.5f)
+                path.lineTo(14f, 14.5f)
+                path.lineTo(14f, 20f)
                 c.drawPath(path, p)
             }
             Kind.TOUCH -> {

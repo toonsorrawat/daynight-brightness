@@ -34,10 +34,26 @@ class MainActivity : Activity() {
     private val revert = Runnable { if (Engine.canWrite(this)) Engine.run(this) }
 
     private var page = Page.DAY
-    private val selected = mutableMapOf(Page.DAY to "off", Page.NIGHT to "off", Page.SETTINGS to "sun")
+    // blue label highlight: only on the row being adjusted, fades out shortly after
+    private var activeKey: String? = null
+    private val clearActive = Runnable {
+        val v = activeKey?.let { labels[it] }
+        activeKey = null
+        val bg = v?.background as? GradientDrawable
+        if (v == null || bg == null) { paintSelection(); return@Runnable }
+        android.animation.ValueAnimator.ofInt(255, 0).apply {
+            duration = 350
+            addUpdateListener { bg.alpha = it.animatedValue as Int }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(a: android.animation.Animator) { paintSelection() }
+            })
+            start()
+        }
+    }
     private val rail = mutableMapOf<Page, Pair<LineIcon, TextView>>()
     private val labels = mutableMapOf<String, View>()
     private lateinit var header: TextView
+    private lateinit var range: TextView
     private lateinit var scroll: ScrollView
 
     // software update
@@ -70,7 +86,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
         }
-        left.addView(View(this), LinearLayout.LayoutParams(1, dp(28)))
+        left.addView(View(this), LinearLayout.LayoutParams(1, dp(66)))
         left.addView(railItem(Page.DAY, LineIcon.Kind.SUN, "Day"))
         left.addView(railItem(Page.NIGHT, LineIcon.Kind.MOON, "Night"))
         left.addView(railItem(Page.SETTINGS, LineIcon.Kind.GEAR, "Settings"))
@@ -97,11 +113,25 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), 0, 0, 0)
         }
-        header = text(18f, IDrive.SEMIBOLD, IDrive.MUTED).apply {
-            letterSpacing = 0.08f
-            setPadding(dp(14), dp(6), 0, dp(10))
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), 0, 0, dp(18))
         }
-        right.addView(header)
+        header = text(18f, IDrive.SEMIBOLD, IDrive.MUTED).apply { letterSpacing = 0.08f }
+        top.addView(header)
+        range = text(19f, IDrive.MEDIUM, IDrive.SUB).apply { setPadding(dp(20), 0, 0, 0) }
+        top.addView(range, LinearLayout.LayoutParams(0, -2, 1f))
+        top.addView(FrameLayout(this).apply {
+            isClickable = true
+            setOnClickListener {
+                startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+            addView(LineIcon(this@MainActivity, LineIcon.Kind.HOME),
+                FrameLayout.LayoutParams(dp(34), dp(34), Gravity.CENTER))
+        }, LinearLayout.LayoutParams(dp(64), dp(56)))
+        right.addView(top)
         scroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
         right.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         root.addView(right, LinearLayout.LayoutParams(0, -1, 1f))
@@ -163,6 +193,12 @@ class MainActivity : Activity() {
         val keep = scroll.scrollY
         labels.clear()
         header.text = page.name
+        val (ds, ns) = Engine.bounds(this, LocalDate.now())
+        range.text = when (page) {
+            Page.DAY -> "${Engine.fmt(ds)} – ${Engine.fmt(ns)}"
+            Page.NIGHT -> "${Engine.fmt(ns)} – ${Engine.fmt(ds)}"
+            Page.SETTINGS -> ""
+        }
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         when (page) {
             Page.DAY -> periodRows(list, day = true)
@@ -176,14 +212,15 @@ class MainActivity : Activity() {
     }
 
     private fun select(key: String) {
-        selected[page] = key
+        activeKey = key
+        handler.removeCallbacks(clearActive)
         paintSelection()
+        handler.postDelayed(clearActive, 1500)
     }
 
     private fun paintSelection() {
-        val sel = selected[page]
         for ((key, v) in labels) {
-            v.background = if (key == sel) GradientDrawable(
+            v.background = if (key == activeKey) GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
                 intArrayOf(IDrive.BLUE, IDrive.BLUE, Color.TRANSPARENT)
             ) else null
@@ -268,12 +305,31 @@ class MainActivity : Activity() {
         }, null, null))
 
         if (cfg.autoSun) {
-            list.addView(row("location", LineIcon.Kind.PIN, "Location",
-                text(19f, IDrive.MEDIUM, IDrive.SUB).apply {
-                    text = cfg.province
-                    maxLines = 1
-                    ellipsize = TextUtils.TruncateAt.END
-                }, chevron()) { pickProvince() })
+            val loc = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            loc.addView(text(19f, IDrive.MEDIUM, IDrive.SUB).apply {
+                text = cfg.province
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            })
+            run {
+                val zone = ZoneId.systemDefault()
+                val today = LocalDate.now()
+                val rise = Sun.minutes(today, cfg.lat, cfg.lon, true, zone)
+                val set = Sun.minutes(today, cfg.lat, cfg.lon, false, zone)
+                for ((kind, m) in listOf(LineIcon.Kind.SUN to rise, LineIcon.Kind.MOON to set)) {
+                    if (m == null) continue
+                    loc.addView(LineIcon(this, kind).apply { color = IDrive.MUTED },
+                        LinearLayout.LayoutParams(dp(20), dp(20)).apply { leftMargin = dp(18) })
+                    loc.addView(text(16f, IDrive.REGULAR, IDrive.MUTED).apply {
+                        text = Engine.fmt(m)
+                        setPadding(dp(5), 0, 0, 0)
+                    })
+                }
+            }
+            list.addView(row("location", LineIcon.Kind.PIN, "Location", loc, chevron()) { pickProvince() })
 
             val nightAt = text(16f, IDrive.REGULAR, IDrive.MUTED).apply { gravity = Gravity.END }
             fun refreshNightAt() {
@@ -474,8 +530,10 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(14), dp(14), dp(14), dp(14))
-            isClickable = true
-            setOnClickListener { select(key); onClick?.invoke() }
+            if (onClick != null) {
+                isClickable = true
+                setOnClickListener { onClick() }
+            }
         }
         lab.addView(LineIcon(this, icon), LinearLayout.LayoutParams(dp(28), dp(28)))
         lab.addView(text(21f, IDrive.MEDIUM, IDrive.TEXT).apply {
@@ -489,7 +547,7 @@ class MainActivity : Activity() {
         val midBox = FrameLayout(this).apply {
             if (onClick != null) {
                 isClickable = true
-                setOnClickListener { select(key); onClick() }
+                setOnClickListener { onClick() }
             }
         }
         if (middle != null) midBox.addView(middle, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_VERTICAL))
@@ -498,7 +556,7 @@ class MainActivity : Activity() {
         val trail = FrameLayout(this).apply {
             if (onClick != null) {
                 isClickable = true
-                setOnClickListener { select(key); onClick() }
+                setOnClickListener { onClick() }
             }
         }
         if (trailing != null) trail.addView(trailing, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_VERTICAL))
