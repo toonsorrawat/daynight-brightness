@@ -31,21 +31,6 @@
             </intent-filter>
         </activity>
 
-        <activity
-            android:name=".ScreenOffActivity"
-            android:exported="true"
-            android:excludeFromRecents="true"
-            android:icon="@mipmap/ic_screenoff"
-            android:label="Screen Off"
-            android:noHistory="true"
-            android:taskAffinity="com.sorrawat.daynight.screenoff"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity>
-
         <receiver
             android:name=".BrightnessReceiver"
             android:exported="true">
