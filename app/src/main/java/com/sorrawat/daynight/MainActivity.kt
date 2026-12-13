@@ -217,7 +217,7 @@ class MainActivity : Activity() {
             if (day) { cfg.dayTimeoutOn = on; cfg.dayTimeoutMs = ms } else { cfg.nightTimeoutOn = on; cfg.nightTimeoutMs = ms }
             MonitorState.touch()
         }
-        list.addView(stepperRow("timeout", LineIcon.Kind.CLOCK, "Screen off",
+        list.addView(stepperRow("timeout", LineIcon.Kind.SCREEN_OFF, "Screen off",
             label = ::timeoutText, step = ::stepTimeout))
 
     }

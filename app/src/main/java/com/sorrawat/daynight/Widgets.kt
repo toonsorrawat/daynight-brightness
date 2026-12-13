@@ -41,7 +41,7 @@ object IDrive {
 
 /** Thin line icons drawn on a 24-unit grid. */
 class LineIcon(ctx: Context, var kind: Kind) : View(ctx) {
-    enum class Kind { SUN, MOON, GEAR, BULB, BULB_OFF, CLOCK, EYE, SUNSET, PIN, SHIELD, DOWNLOAD, TOUCH }
+    enum class Kind { SUN, MOON, GEAR, BULB, BULB_OFF, CLOCK, SCREEN_OFF, EYE, SUNSET, PIN, SHIELD, DOWNLOAD, TOUCH }
 
     var color: Int = IDrive.ICON
         set(v) { field = v; invalidate() }
@@ -94,13 +94,32 @@ class LineIcon(ctx: Context, var kind: Kind) : View(ctx) {
                 p.strokeCap = Paint.Cap.ROUND
             }
             Kind.BULB, Kind.BULB_OFF -> {
-                path.addArc(RectF(6f, 3.5f, 18f, 15.5f), 135f, 270f)
-                path.lineTo(14.5f, 17f)
-                path.lineTo(9.5f, 17f)
-                path.lineTo(7.76f, 13.74f)
+                // dashboard low-beam headlamp symbol
+                path.moveTo(13f, 6f)
+                path.cubicTo(19f, 6f, 21f, 9f, 21f, 12f)
+                path.cubicTo(21f, 15f, 19f, 18f, 13f, 18f)
+                path.close()
                 c.drawPath(path, p)
-                c.drawLine(9.5f, 20f, 14.5f, 20f, p)
-                if (kind == Kind.BULB_OFF) c.drawLine(3.5f, 3.5f, 20.5f, 20.5f, p)
+                c.drawLine(10f, 7f, 3f, 9f, p)
+                c.drawLine(10f, 11f, 3f, 13f, p)
+                c.drawLine(10f, 15f, 3f, 17f, p)
+                if (kind == Kind.BULB_OFF) c.drawLine(3f, 3f, 21f, 21f, p)
+            }
+            Kind.SCREEN_OFF -> {
+                // F30 screen shape (wider at the bottom) with an X
+                path.moveTo(6.5f, 6f)
+                path.lineTo(17.5f, 6f)
+                path.quadTo(19f, 6f, 19.3f, 7.4f)
+                path.lineTo(20.8f, 15.6f)
+                path.quadTo(21.2f, 17.5f, 19.4f, 17.5f)
+                path.lineTo(4.6f, 17.5f)
+                path.quadTo(2.8f, 17.5f, 3.2f, 15.6f)
+                path.lineTo(4.7f, 7.4f)
+                path.quadTo(5f, 6f, 6.5f, 6f)
+                path.close()
+                c.drawPath(path, p)
+                c.drawLine(10f, 9.5f, 14f, 13.5f, p)
+                c.drawLine(14f, 9.5f, 10f, 13.5f, p)
             }
             Kind.CLOCK -> {
                 c.drawCircle(12f, 12f, 8.5f, p)
