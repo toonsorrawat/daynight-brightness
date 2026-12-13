@@ -46,3 +46,7 @@ android {
         checkReleaseBuilds = false
     }
 }
+
+dependencies {
+    implementation("org.lsposed.hiddenapibypass:hiddenapibypass:4.3")
+}

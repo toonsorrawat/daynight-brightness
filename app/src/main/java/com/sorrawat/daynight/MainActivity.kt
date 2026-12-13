@@ -337,6 +337,13 @@ class MainActivity : Activity() {
             })
         }
 
+        box.addView(row("Screen off now", "Same as the [x] button · touch the screen to wake", chevron()) {
+            handler.postDelayed({
+                val err = WitsBridge.screenOff()
+                if (err != null) toast("Screen off failed — $err")
+            }, 400)
+        })
+
         val ok = Engine.canWrite(this)
         box.addView(row("Permission", if (ok) "Allowed" else "Tap to allow (required)", chevron()) {
             startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName")))
