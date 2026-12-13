@@ -43,14 +43,14 @@ class MonitorService : Service() {
         super.onCreate()
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
-            NotificationChannel(CHANNEL, "DayNight running", NotificationManager.IMPORTANCE_MIN)
+            NotificationChannel(CHANNEL, "Display Light running", NotificationManager.IMPORTANCE_MIN)
         )
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
         )
         val n = Notification.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_menu_day)
-            .setContentTitle("DayNight Brightness")
+            .setContentTitle("Display Light")
             .setContentText("Following headlights and screen timeout")
             .setContentIntent(open)
             .setOngoing(true)

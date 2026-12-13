@@ -19,7 +19,7 @@
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
-        android:label="DayNight Brightness"
+        android:label="Display Light"
         android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
 
         <activity

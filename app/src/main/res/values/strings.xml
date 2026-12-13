@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="acc_desc">Lets DayNight Brightness know when the screen is being touched, so the screen timeout restarts. It does not read what is on the screen or what you type.</string>
-    <string name="acc_label">DayNight touch detection</string>
+    <string name="acc_desc">Lets Display Light know when the screen is being touched, so the screen-off timer restarts. It does not read what is on the screen or what you type.</string>
+    <string name="acc_label">Display Light touch detection</string>
 </resources>

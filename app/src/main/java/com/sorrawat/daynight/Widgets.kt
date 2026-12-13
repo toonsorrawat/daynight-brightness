@@ -6,103 +6,217 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.Typeface
+import android.view.MotionEvent
 import android.view.View
 import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
 
+/** iDrive 8.5 (M Setup) look: colours and Barlow type. */
 object IDrive {
-    val LIGHT: android.graphics.Typeface = android.graphics.Typeface.create("sans-serif-light", android.graphics.Typeface.NORMAL)
-    val REGULAR: android.graphics.Typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
-    val MEDIUM: android.graphics.Typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
-    val BG_TOP = Color.parseColor("#05080F")
-    val BG_BOTTOM = Color.parseColor("#0C1A3C")
-    val GLOW = Color.parseColor("#803B7BFF")
-    val PANEL = Color.parseColor("#E00E1528")
-    val PANEL_EDGE = Color.parseColor("#55FFFFFF")
-    val DIVIDER = Color.parseColor("#33FFFFFF")
-    val TITLE = Color.parseColor("#F2F4F8")
-    val VALUE = Color.parseColor("#F26A45")
-    val ACCENT = Color.parseColor("#E8573A")
-    val ACCENT_BLUE = Color.parseColor("#3C7DFF")
-    val CHEVRON = Color.parseColor("#4FC3F7")
-    val MUTED = Color.parseColor("#8B93A7")
-    val ICON = Color.parseColor("#D3D7DF")
-    val TRACK = Color.parseColor("#3A4560")
+    lateinit var REGULAR: Typeface
+    lateinit var MEDIUM: Typeface
+    lateinit var SEMIBOLD: Typeface
+
+    fun init(ctx: Context) {
+        if (::REGULAR.isInitialized) return
+        val r = ctx.resources
+        REGULAR = runCatching { r.getFont(R.font.barlow_regular) }.getOrDefault(Typeface.DEFAULT)
+        MEDIUM = runCatching { r.getFont(R.font.barlow_medium) }.getOrDefault(Typeface.DEFAULT)
+        SEMIBOLD = runCatching { r.getFont(R.font.barlow_semibold) }.getOrDefault(Typeface.DEFAULT_BOLD)
+    }
+
+    val BG_TOP = Color.parseColor("#121A2B")
+    val BG_BOTTOM = Color.parseColor("#070B14")
+    val TEXT = Color.parseColor("#F2F4F8")
+    val SUB = Color.parseColor("#D6DBE4")
+    val MUTED = Color.parseColor("#9AA5B8")
+    val ICON = Color.parseColor("#D6DBE4")
+    val BLUE = Color.parseColor("#2F6FD6")
+    val BLUE_LIGHT = Color.parseColor("#4AA3FF")
+    val RED = Color.parseColor("#FF4B4B")
+    val TRACK = Color.parseColor("#6B768A")
 }
 
-/** Small iDrive-style on/off toggle (display only; the row handles taps). */
-class IToggle(ctx: Context) : View(ctx) {
-    var checked = false
+/** Thin line icons drawn on a 24-unit grid. */
+class LineIcon(ctx: Context, var kind: Kind) : View(ctx) {
+    enum class Kind { SUN, MOON, GEAR, BULB, BULB_OFF, CLOCK, EYE, SUNSET, PIN, SHIELD, DOWNLOAD, TOUCH }
+
+    var color: Int = IDrive.ICON
         set(v) { field = v; invalidate() }
-    private val d = ctx.resources.displayMetrics.density
-    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE; strokeWidth = 2 * d; color = IDrive.MUTED
-    }
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
 
-    override fun onMeasure(w: Int, h: Int) =
-        setMeasuredDimension((48 * d).toInt(), (26 * d).toInt())
-
-    override fun onDraw(c: Canvas) {
-        val inset = 2 * d
-        val r = RectF(inset, inset, width - inset, height - inset)
-        val rad = r.height() / 2
-        if (checked) {
-            fill.color = IDrive.ACCENT
-            c.drawRoundRect(r, rad, rad, fill)
-            fill.color = Color.WHITE
-            c.drawCircle(r.right - rad, r.centerY(), rad - 3 * d, fill)
-        } else {
-            c.drawRoundRect(r, rad, rad, stroke)
-            fill.color = IDrive.MUTED
-            c.drawCircle(r.left + rad, r.centerY(), rad - 5 * d, fill)
-        }
-    }
-}
-
-/** Large outline sun / moon, drawn like iDrive's big line icons. */
-class ModeIcon(ctx: Context) : View(ctx) {
-    var night = false
-        set(v) { field = v; invalidate() }
     private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
-        color = IDrive.ICON
+    }
+    private val path = Path()
+
+    override fun onDraw(c: Canvas) {
+        val s = min(width, height) / 24f
+        c.save()
+        c.translate((width - 24 * s) / 2, (height - 24 * s) / 2)
+        c.scale(s, s)
+        p.color = color
+        p.strokeWidth = 1.8f
+        p.style = Paint.Style.STROKE
+        path.reset()
+        when (kind) {
+            Kind.SUN -> {
+                c.drawCircle(12f, 12f, 4f, p)
+                for (i in 0 until 8) {
+                    val a = Math.toRadians(i * 45.0)
+                    c.drawLine(
+                        12 + 6.8f * cos(a).toFloat(), 12 + 6.8f * sin(a).toFloat(),
+                        12 + 9.2f * cos(a).toFloat(), 12 + 9.2f * sin(a).toFloat(), p
+                    )
+                }
+            }
+            Kind.MOON -> {
+                val outer = Path().apply { addCircle(11f, 13f, 8.5f, Path.Direction.CW) }
+                val inner = Path().apply { addCircle(16f, 8.5f, 7.5f, Path.Direction.CW) }
+                outer.op(inner, Path.Op.DIFFERENCE)
+                c.drawPath(outer, p)
+            }
+            Kind.GEAR -> {
+                c.drawCircle(12f, 12f, 3f, p)
+                c.drawCircle(12f, 12f, 6.6f, p)
+                p.strokeWidth = 3f
+                p.strokeCap = Paint.Cap.BUTT
+                for (i in 0 until 8) {
+                    val a = Math.toRadians(i * 45.0 + 22.5)
+                    c.drawLine(
+                        12 + 7.2f * cos(a).toFloat(), 12 + 7.2f * sin(a).toFloat(),
+                        12 + 9.6f * cos(a).toFloat(), 12 + 9.6f * sin(a).toFloat(), p
+                    )
+                }
+                p.strokeCap = Paint.Cap.ROUND
+            }
+            Kind.BULB, Kind.BULB_OFF -> {
+                path.addArc(RectF(6f, 3.5f, 18f, 15.5f), 135f, 270f)
+                path.lineTo(14.5f, 17f)
+                path.lineTo(9.5f, 17f)
+                path.lineTo(7.76f, 13.74f)
+                c.drawPath(path, p)
+                c.drawLine(9.5f, 20f, 14.5f, 20f, p)
+                if (kind == Kind.BULB_OFF) c.drawLine(3.5f, 3.5f, 20.5f, 20.5f, p)
+            }
+            Kind.CLOCK -> {
+                c.drawCircle(12f, 12f, 8.5f, p)
+                c.drawLine(12f, 12f, 12f, 7.5f, p)
+                c.drawLine(12f, 12f, 15.2f, 14f, p)
+            }
+            Kind.EYE -> {
+                path.moveTo(2.5f, 12f)
+                path.quadTo(12f, 3f, 21.5f, 12f)
+                path.quadTo(12f, 21f, 2.5f, 12f)
+                c.drawPath(path, p)
+                c.drawCircle(12f, 12f, 3f, p)
+            }
+            Kind.SUNSET -> {
+                c.drawLine(3f, 18f, 21f, 18f, p)
+                path.addArc(RectF(7f, 13f, 17f, 23f), 180f, 180f)
+                c.drawPath(path, p)
+                c.drawLine(12f, 9.5f, 12f, 7f, p)
+                c.drawLine(5.8f, 12.3f, 4.2f, 10.7f, p)
+                c.drawLine(18.2f, 12.3f, 19.8f, 10.7f, p)
+            }
+            Kind.PIN -> {
+                path.addArc(RectF(6f, 3f, 18f, 15f), 150f, 240f)
+                path.lineTo(12f, 21f)
+                path.close()
+                c.drawPath(path, p)
+                c.drawCircle(12f, 9f, 2.2f, p)
+            }
+            Kind.SHIELD -> {
+                path.moveTo(12f, 3f)
+                path.lineTo(19f, 6f)
+                path.lineTo(19f, 11f)
+                path.quadTo(19f, 17.5f, 12f, 21f)
+                path.quadTo(5f, 17.5f, 5f, 11f)
+                path.lineTo(5f, 6f)
+                path.close()
+                c.drawPath(path, p)
+                path.reset()
+                path.moveTo(9f, 12f); path.lineTo(11f, 14f); path.lineTo(15f, 10f)
+                c.drawPath(path, p)
+            }
+            Kind.DOWNLOAD -> {
+                c.drawLine(12f, 4f, 12f, 15f, p)
+                path.moveTo(8f, 11f); path.lineTo(12f, 15f); path.lineTo(16f, 11f)
+                path.moveTo(4f, 17f); path.lineTo(4f, 20f); path.lineTo(20f, 20f); path.lineTo(20f, 17f)
+                c.drawPath(path, p)
+            }
+            Kind.TOUCH -> {
+                c.drawCircle(12f, 12f, 3f, p)
+                c.drawCircle(12f, 12f, 7.5f, p)
+            }
+        }
+        c.restore()
+    }
+}
+
+/** M-Setup style bar: 11 slanted segments (0..100 % in 10 % steps); unreached ones are base lines. */
+class SegmentBar(ctx: Context) : View(ctx) {
+    var value = 0
+        set(v) { field = v.coerceIn(0, 100); invalidate() }
+    var onChange: ((Int) -> Unit)? = null
+
+    private val d = ctx.resources.displayMetrics.density
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = IDrive.TEXT }
+    private val empty = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = IDrive.TRACK }
+    private val path = Path()
+    private val count = 11
+
+    private fun geom(): FloatArray {
+        val h = 18 * d
+        val k = h * 0.466f                       // skew of -25°
+        val gap = 5 * d
+        val w = (width - k - gap * (count - 1)) / count
+        val bottom = height / 2f + h / 2
+        return floatArrayOf(h, k, gap, w, bottom)
     }
 
     override fun onDraw(c: Canvas) {
-        val s = min(width, height).toFloat()
-        val cx = width / 2f
-        val cy = height / 2f
-        p.strokeWidth = s * 0.035f
-        if (!night) {
-            val r = s * 0.17f
-            c.drawCircle(cx, cy, r, p)
-            for (i in 0 until 8) {
-                val a = Math.toRadians(i * 45.0)
-                val r1 = r * 1.5f
-                val r2 = r * 2.15f
-                c.drawLine(
-                    cx + (r1 * cos(a)).toFloat(), cy + (r1 * sin(a)).toFloat(),
-                    cx + (r2 * cos(a)).toFloat(), cy + (r2 * sin(a)).toFloat(), p
-                )
+        val (h, k, gap, w, bottom) = geom()
+        val filled = value / 10                  // 0 % → first segment only
+        for (i in 0 until count) {
+            val x = i * (w + gap)
+            if (i <= filled) {
+                path.reset()
+                path.moveTo(x, bottom)
+                path.lineTo(x + w, bottom)
+                path.lineTo(x + w + k, bottom - h)
+                path.lineTo(x + k, bottom - h)
+                path.close()
+                c.drawPath(path, fill)
+            } else {
+                c.drawRect(x, bottom - 2 * d, x + w, bottom, empty)
             }
-        } else {
-            val r = s * 0.30f
-            val outer = Path().apply { addCircle(cx - s * 0.04f, cy, r, Path.Direction.CW) }
-            val inner = Path().apply { addCircle(cx + s * 0.12f, cy - s * 0.10f, r * 0.85f, Path.Direction.CW) }
-            outer.op(inner, Path.Op.DIFFERENCE)
-            c.drawPath(outer, p)
-            p.strokeWidth = s * 0.022f
-            star(c, cx + s * 0.26f, cy + s * 0.12f, s * 0.045f)
-            star(c, cx + s * 0.16f, cy + s * 0.30f, s * 0.03f)
         }
     }
 
-    private fun star(c: Canvas, x: Float, y: Float, r: Float) {
-        c.drawLine(x - r, y, x + r, y, p)
-        c.drawLine(x, y - r, x, y + r, p)
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                parent?.requestDisallowInterceptTouchEvent(true)
+                val (_, k, gap, w, _) = geom()
+                val idx = ((e.x - k / 2) / (w + gap)).toInt().coerceIn(0, count - 1)
+                val v = idx * 10
+                if (v != value) {
+                    value = v
+                    onChange?.invoke(v)
+                } else if (e.actionMasked == MotionEvent.ACTION_DOWN) {
+                    onChange?.invoke(v)
+                }
+                return true
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                parent?.requestDisallowInterceptTouchEvent(false)
+                return true
+            }
+        }
+        return super.onTouchEvent(e)
     }
 }

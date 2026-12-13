@@ -20,14 +20,17 @@ import kotlin.math.tan
 
 /** Saved settings. */
 class Config(ctx: Context) {
+    /** Brightness is set in 10 % steps; older saved values snap to the nearest step. */
+    private fun r10(v: Int) = ((v.coerceIn(0, 100) + 5) / 10 * 10).coerceAtMost(100)
+
     private val p: SharedPreferences =
         ctx.getSharedPreferences("config", Context.MODE_PRIVATE)
 
     var dayPct: Int
-        get() = p.getInt("dayPct", 85)
+        get() = r10(p.getInt("dayPct", 80))
         set(v) = p.edit().putInt("dayPct", v).apply()
     var nightPct: Int
-        get() = p.getInt("nightPct", 5)
+        get() = r10(p.getInt("nightPct", 10))
         set(v) = p.edit().putInt("nightPct", v).apply()
     var autoSun: Boolean
         get() = p.getBoolean("autoSun", true)
@@ -75,10 +78,10 @@ class Config(ctx: Context) {
         set(v) = p.edit().putInt("nightTimeoutV2", v).apply()
     /** Brightness while the headlights are on. */
     var dayHlPct: Int
-        get() = p.getInt("dayHlPct", 60)
+        get() = r10(p.getInt("dayHlPct", 60))
         set(v) = p.edit().putInt("dayHlPct", v).apply()
     var nightHlPct: Int
-        get() = p.getInt("nightHlPct", 3)
+        get() = r10(p.getInt("nightHlPct", 0))
         set(v) = p.edit().putInt("nightHlPct", v).apply()
     var dayTimeoutOn: Boolean
         get() = p.getBoolean("dayTimeoutOn", false)
@@ -184,8 +187,9 @@ object Engine {
             cr, Settings.System.SCREEN_BRIGHTNESS_MODE,
             Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
         )
+        // 0 % = the lowest level the panel can show (never fully black)
         val value = (pct.coerceIn(0, 100) * 255 + 50) / 100
-        Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS, value.coerceIn(0, 255))
+        Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS, value.coerceIn(1, 255))
         return true
     }
 
