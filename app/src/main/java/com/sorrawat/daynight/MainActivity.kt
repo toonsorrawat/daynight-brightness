@@ -341,11 +341,10 @@ class MainActivity : Activity() {
         for ((key, f) in activeSetters) f((key == knobKey && editing) || key == activeKey)
         for ((p, box) in railBoxes) {
             val current = p == page
-            val focused = knobKey == "rail:${p.name}"
-            box.background = if (current || focused) GradientDrawable().apply {
+            // same look for touch and controller: faint blue tile on the current page, no outline
+            box.background = if (current) GradientDrawable().apply {
                 cornerRadius = dp(10).toFloat()
-                if (current) setColor(Color.argb(31, 74, 163, 255))
-                if (focused) setStroke(dp(2), IDrive.BLUE_LIGHT)
+                setColor(Color.argb(31, 74, 163, 255))
             } else null
         }
     }

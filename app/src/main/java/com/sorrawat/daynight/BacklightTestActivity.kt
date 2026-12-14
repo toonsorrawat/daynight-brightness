@@ -86,12 +86,12 @@ class BacklightTestActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             background = GradientDrawable().apply {
-                setColor(Color.rgb(128, 128, 128))
+                setColor(Color.rgb(48, 48, 48))
                 cornerRadius = dp(8).toFloat()
             }
         }
-        big = txt(120f, IDrive.BOLD, Color.rgb(15, 15, 15)).apply { gravity = Gravity.CENTER }
-        small = txt(20f, IDrive.MEDIUM, Color.rgb(25, 25, 25)).apply { gravity = Gravity.CENTER }
+        big = txt(120f, IDrive.BOLD, Color.rgb(170, 170, 170)).apply { gravity = Gravity.CENTER }
+        small = txt(20f, IDrive.MEDIUM, Color.rgb(150, 150, 150)).apply { gravity = Gravity.CENTER }
         patch.addView(big)
         patch.addView(small)
         body.addView(patch, LinearLayout.LayoutParams(0, -1, 1.4f).apply { topMargin = dp(12) })
