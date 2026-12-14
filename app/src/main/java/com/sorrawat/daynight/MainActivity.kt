@@ -90,22 +90,6 @@ class MainActivity : Activity() {
         left.addView(railItem(Page.DAY, LineIcon.Kind.SUN, "Day"))
         left.addView(railItem(Page.NIGHT, LineIcon.Kind.MOON, "Night"))
         left.addView(railItem(Page.SETTINGS, LineIcon.Kind.GEAR, "Settings"))
-        left.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
-        left.addView(TextClock(this).apply {
-            format24Hour = "HH:mm"
-            format12Hour = "HH:mm"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 38f)
-            typeface = IDrive.REGULAR
-            setTextColor(IDrive.TEXT)
-            val open = Runnable { startActivity(Intent(this@MainActivity, DiagnosticsActivity::class.java)) }
-            setOnTouchListener { _, e ->
-                when (e.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> handler.postDelayed(open, 3000)
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> handler.removeCallbacks(open)
-                }
-                true
-            }
-        })
         root.addView(left, LinearLayout.LayoutParams(dp(120), -1))
 
         // right: header + rows
@@ -122,6 +106,14 @@ class MainActivity : Activity() {
         top.addView(header)
         range = text(19f, IDrive.MEDIUM, IDrive.SUB).apply { setPadding(dp(20), 0, 0, 0) }
         top.addView(range, LinearLayout.LayoutParams(0, -2, 1f))
+        top.addView(TextClock(this).apply {
+            format24Hour = "HH:mm"
+            format12Hour = "HH:mm"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
+            typeface = IDrive.MEDIUM
+            setTextColor(IDrive.TEXT)
+            includeFontPadding = false
+        }, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(10) })
         top.addView(FrameLayout(this).apply {
             isClickable = true
             setOnClickListener {
@@ -255,15 +247,12 @@ class MainActivity : Activity() {
             MonitorState.touch()
         }
         list.addView(stepperRow("timeout", LineIcon.Kind.SCREEN_OFF, "Screen off",
-            label = ::timeoutText, step = ::stepTimeout))
+            label = ::timeoutText, step = ::stepTimeout, plusAtEdge = true))
 
     }
 
     private fun levelRow(key: String, icon: LineIcon.Kind, label: String, get: () -> Int, set: (Int) -> Unit): View {
-        val value = text(22f, IDrive.MEDIUM, IDrive.TEXT).apply {
-            text = "${get()}%"
-            gravity = Gravity.END
-        }
+        val value = text(21f, IDrive.MEDIUM, IDrive.SUB).apply { text = "${get()}%" }
         val bar = SegmentBar(this).apply { this.value = get() }
         fun setLevel(v: Int) {
             val nv = v.coerceIn(0, 100)
@@ -286,11 +275,12 @@ class MainActivity : Activity() {
             return if (v % 10 != 0) (if (dir > 0) (v / 10 + 1) * 10 else v / 10 * 10) else v + dir * 10
         }
         mid.addView(pmButton("−", { setLevel(held(-1)) }) { setLevel(get() - 5) })
-        mid.addView(bar, LinearLayout.LayoutParams(0, dp(44), 1f).apply {
-            leftMargin = dp(6); rightMargin = dp(6)
-        })
-        mid.addView(pmButton("+", { setLevel(held(1)) }) { setLevel(get() + 5) })
-        return row(key, icon, label, mid, value, null)
+        mid.addView(bar, LinearLayout.LayoutParams(0, dp(44), 1f).apply { leftMargin = dp(6) })
+        val plus = pmButton("+", { setLevel(held(1)) }) { setLevel(get() + 5) }
+        val edge = FrameLayout(this).apply {
+            addView(plus, FrameLayout.LayoutParams(dp(56), dp(56), Gravity.END or Gravity.CENTER_VERTICAL))
+        }
+        return row(key, icon, label, mid, edge, null, labelExtra = value)
     }
 
     // ================= Settings =================
@@ -393,6 +383,11 @@ class MainActivity : Activity() {
             }, chevron()) {
             val r = latest
             if (r != null && r.code > Updater.currentCode(this)) installUpdate(r) else checkUpdate(silent = false)
+        })
+
+        list.addView(row("diag", LineIcon.Kind.EYE, "Diagnostics",
+            text(17f, IDrive.MEDIUM, IDrive.SUB).apply { text = "Light sensor · KSW status" }, chevron()) {
+            startActivity(Intent(this, DiagnosticsActivity::class.java))
         })
     }
 
@@ -521,7 +516,8 @@ class MainActivity : Activity() {
      * One list row: [icon + label (blue fade when selected)] [middle] [trailing].
      * Tapping the label selects the row and runs [onClick].
      */
-    private fun row(key: String, icon: LineIcon.Kind, label: String, middle: View?, trailing: View?, onClick: (() -> Unit)?): View {
+    private fun row(key: String, icon: LineIcon.Kind, label: String, middle: View?, trailing: View?, onClick: (() -> Unit)?,
+                    labelExtra: View? = null): View {
         val line = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -542,8 +538,9 @@ class MainActivity : Activity() {
             maxLines = 1
             setPadding(dp(12), 0, 0, 0)
         })
+        if (labelExtra != null) lab.addView(labelExtra, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(14) })
         labels[key] = lab
-        line.addView(lab, LinearLayout.LayoutParams(dp(310), -2))
+        line.addView(lab, LinearLayout.LayoutParams(dp(340), -2))
 
         val midBox = FrameLayout(this).apply {
             if (onClick != null) {
