@@ -58,6 +58,8 @@ class MainActivity : Activity() {
     // iDrive controller: rotate = move between rows (or adjust while editing), press = edit / open
     private class RowCtl(val adjust: ((Int) -> Unit)?, val press: (() -> Unit)?)
     private val ctls = LinkedHashMap<String, RowCtl>()
+    /** per row: paint its value blue (being adjusted) or normal */
+    private val activeSetters = HashMap<String, (Boolean) -> Unit>()
     private var knobKey: String? = null
     private var editing = false
     private val labels = mutableMapOf<String, View>()
@@ -118,7 +120,7 @@ class MainActivity : Activity() {
         top.addView(TextClock(this).apply {
             format24Hour = "HH:mm"
             format12Hour = "HH:mm"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 30f)
             typeface = IDrive.MEDIUM
             setTextColor(IDrive.TEXT)
             includeFontPadding = false
@@ -239,7 +241,7 @@ class MainActivity : Activity() {
             setOnClickListener { show(p) }
         }
         val icon = LineIcon(this, kind)
-        box.addView(icon, LinearLayout.LayoutParams(dp(36), dp(36)))
+        box.addView(icon, LinearLayout.LayoutParams(dp(40), dp(40)))
         val t = text(15f, IDrive.MEDIUM, IDrive.SUB).apply { text = label; gravity = Gravity.CENTER }
         box.addView(t)
         rail[p] = icon to t
@@ -261,7 +263,7 @@ class MainActivity : Activity() {
         val keep = scroll.scrollY
         labels.clear()
         ctls.clear()
-        editing = false
+        activeSetters.clear()
         header.text = page.name
         val (ds, ns) = Engine.bounds(this, LocalDate.now())
         range.text = when (page) {
@@ -278,6 +280,7 @@ class MainActivity : Activity() {
         scroll.removeAllViews()
         scroll.addView(list)
         scroll.post { scroll.scrollTo(0, keep) }
+        knobKey?.let { k -> if (!k.startsWith("rail:") && k !in ctls) { knobKey = null; editing = false } }
         paintSelection()
     }
 
@@ -290,20 +293,13 @@ class MainActivity : Activity() {
 
     private fun paintSelection() {
         for ((key, v) in labels) {
-            v.background = when {
-                key == knobKey && editing -> GradientDrawable().apply {
-                    // editing with the controller: solid blue with a white frame
-                    setColor(IDrive.BLUE)
-                    setStroke(dp(2), Color.WHITE)
-                    cornerRadius = dp(4).toFloat()
-                }
-                key == knobKey || key == activeKey -> GradientDrawable(
-                    GradientDrawable.Orientation.LEFT_RIGHT,
-                    intArrayOf(IDrive.BLUE, IDrive.BLUE, Color.TRANSPARENT)
-                )
-                else -> null
-            }
+            val lit = key == knobKey || key == activeKey
+            v.background = if (lit) GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(IDrive.BLUE, IDrive.BLUE, Color.TRANSPARENT)
+            ) else null
         }
+        for ((key, f) in activeSetters) f((key == knobKey && editing) || key == activeKey)
         for ((p, box) in railBoxes) {
             box.background = if (knobKey == "rail:${p.name}") GradientDrawable().apply {
                 setStroke(dp(2), IDrive.BLUE_LIGHT)
@@ -367,14 +363,17 @@ class MainActivity : Activity() {
             val v = get()
             return if (v % 10 != 0) (if (dir > 0) (v / 10 + 1) * 10 else v / 10 * 10) else v + dir * 10
         }
-        mid.addView(pmButton("−", { setLevel(held(-1)) }) { setLevel(get() - 5) })
-        mid.addView(bar, LinearLayout.LayoutParams(0, dp(44), 1f).apply { leftMargin = dp(6) })
+        mid.addView(pmButton("−", { setLevel(held(-1)) }) { setLevel(get() - 5) }.apply {
+            layoutParams = LinearLayout.LayoutParams(dp(44), dp(60))
+        })
+        mid.addView(bar, LinearLayout.LayoutParams(0, dp(48), 1f))
         val plus = pmButton("+", { setLevel(held(1)) }) { setLevel(get() + 5) }
         val edge = FrameLayout(this).apply {
             addView(plus, FrameLayout.LayoutParams(dp(56), dp(56), Gravity.END or Gravity.CENTER_VERTICAL))
         }
         return row(key, icon, label, mid, edge, labelExtra = value, onClick = null).also {
             ctls[key] = RowCtl({ d -> setLevel(get() + 5 * d) }, null)
+            activeSetters[key] = { on -> bar.active = on }
         }
     }
 
@@ -382,17 +381,16 @@ class MainActivity : Activity() {
 
     private fun settingsRows(list: LinearLayout) {
         list.addView(row("sun", LineIcon.Kind.SUNSET, "Sunrise / sunset", options(
-            listOf("OFF", "ON"), if (cfg.autoSun) 1 else 0, { select("sun") }
+            listOf("OFF", "ON"), if (cfg.autoSun) 1 else 0, "sun"
         ) {
             cfg.autoSun = it == 1
             select("sun")
             changed()
         }, null, null))
-        ctls["sun"] = RowCtl(null) {
-            cfg.autoSun = !cfg.autoSun
-            select("sun")
-            changed()
-        }
+        ctls["sun"] = RowCtl({ d ->
+            val want = d > 0              // rotate right = ON, left = OFF
+            if (cfg.autoSun != want) { cfg.autoSun = want; changed() }
+        }, null)
 
         if (cfg.autoSun) {
             val loc = LinearLayout(this).apply {
@@ -426,6 +424,7 @@ class MainActivity : Activity() {
                 val zone = ZoneId.systemDefault()
                 val set = Sun.minutes(LocalDate.now(), cfg.lat, cfg.lon, false, zone)
                 nightAt.text = if (set == null) "" else Engine.fmt(Math.floorMod(set + cfg.sunOffsetMin, 24 * 60))
+                nightAt.visibility = if (cfg.sunOffsetMin == 0) View.GONE else View.VISIBLE
             }
             refreshNightAt()
             list.addView(stepperRow("delay", LineIcon.Kind.CLOCK, "Night delay",
@@ -458,14 +457,6 @@ class MainActivity : Activity() {
             })
         }
 
-        val ok = Engine.canWrite(this)
-        list.addView(row("permission", LineIcon.Kind.SHIELD, "Permission",
-            text(21f, IDrive.MEDIUM, if (ok) IDrive.SUB else IDrive.RED).apply {
-                text = if (ok) "Granted" else "Allow (required)"
-            }, if (ok) null else chevron()) {
-            startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName")))
-        })
-
         val l = latest
         val hasNew = l != null && l.code > Updater.currentCode(this)
         val cur = "v${Updater.currentName(this)}"
@@ -484,6 +475,14 @@ class MainActivity : Activity() {
             val r = latest
             if (r != null && r.code > Updater.currentCode(this)) installUpdate(r) else checkUpdate(silent = false)
         })
+
+        // Permission only shows while it still has to be granted
+        if (!Engine.canWrite(this)) {
+            list.addView(row("permission", LineIcon.Kind.SHIELD, "Permission",
+                text(21f, IDrive.MEDIUM, IDrive.RED).apply { text = "Allow (required)" }, chevron()) {
+                startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName")))
+            })
+        }
 
         list.addView(row("diag", LineIcon.Kind.EYE, "Diagnostics",
             text(21f, IDrive.MEDIUM, IDrive.SUB).apply { text = "Light sensor · KSW status" }, chevron()) {
@@ -599,9 +598,9 @@ class MainActivity : Activity() {
 
     // ================= view builders =================
 
-    /** All UI text is 4 sp larger than the base sizes used below (big glyphs like › excluded). */
+    /** All UI text is 7 sp larger than the base sizes used below (big glyphs like › excluded). */
     private fun text(sp: Float, tf: android.graphics.Typeface, color: Int) = TextView(this).apply {
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, if (sp < 28f) sp + 4f else sp)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, if (sp < 28f) sp + 7f else sp)
         typeface = tf
         setTextColor(color)
         includeFontPadding = false
@@ -621,7 +620,7 @@ class MainActivity : Activity() {
         val line = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = dp(72)
+            minimumHeight = dp(82)
         }
         val lab = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -632,7 +631,7 @@ class MainActivity : Activity() {
                 setOnClickListener { select(key); onClick() }
             }
         }
-        lab.addView(LineIcon(this, icon), LinearLayout.LayoutParams(dp(32), dp(32)))
+        lab.addView(LineIcon(this, icon), LinearLayout.LayoutParams(dp(38), dp(38)))
         lab.addView(text(21f, IDrive.MEDIUM, IDrive.TEXT).apply {
             text = label
             maxLines = 1
@@ -642,12 +641,12 @@ class MainActivity : Activity() {
             // value sits in its own right-aligned column at the end of the label area,
             // so "off" / "on" and the % never run together and all % line up
             lab.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-            lab.addView(labelExtra, LinearLayout.LayoutParams(dp(84), -2).apply { leftMargin = dp(16) })
+            lab.addView(labelExtra, LinearLayout.LayoutParams(dp(100), -2).apply { leftMargin = dp(16) })
             (labelExtra as? TextView)?.gravity = Gravity.END
         }
         labels[key] = lab
         ctls[key] = RowCtl(null, onClick)
-        line.addView(lab, LinearLayout.LayoutParams(dp(420), -2))
+        line.addView(lab, LinearLayout.LayoutParams(dp(470), -2))
 
         val midBox = FrameLayout(this).apply {
             if (onClick != null) {
@@ -702,14 +701,15 @@ class MainActivity : Activity() {
             mid.addView(plus)
             row(key, icon, title, mid, trailing, null)
         }
-        ctls[key] = RowCtl({ d -> step(d); center.text = label(); select(key) }, null)
+        ctls[key] = RowCtl({ d -> step(d); center.text = label() }, null)
+        activeSetters[key] = { on -> center.setTextColor(if (on) IDrive.BLUE_LIGHT else IDrive.TEXT) }
         return v
     }
 
     /** Frameless − / + that repeats (and speeds up) while held. */
     private fun pmButton(sym: String, repeatAction: (() -> Unit)? = null, action: () -> Unit): TextView {
         val again = repeatAction ?: action
-        val tv = text(32f, IDrive.SEMIBOLD, IDrive.TEXT).apply {
+        val tv = text(38f, IDrive.SEMIBOLD, IDrive.TEXT).apply {
             text = sym
             gravity = Gravity.CENTER
         }
@@ -743,21 +743,33 @@ class MainActivity : Activity() {
     }
 
     /** Text options spread across the row; the chosen one is red (iDrive drive-mode style). */
-    private fun options(items: List<String>, chosen: Int, onFlash: (() -> Unit)? = null, onPick: (Int) -> Unit): View {
+    private fun options(items: List<String>, chosen: Int, key: String, onPick: (Int) -> Unit): View {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        items.forEachIndexed { i, s ->
-            box.addView(text(21f, if (i == chosen) IDrive.BOLD else IDrive.REGULAR,
-                if (i == chosen) IDrive.BLUE_LIGHT else IDrive.SUB).apply {
+        val views = items.mapIndexed { i, s ->
+            text(21f, IDrive.REGULAR, IDrive.TRACK).apply {
                 text = s
                 letterSpacing = 0.06f
                 gravity = Gravity.CENTER
                 setPadding(0, dp(16), 0, dp(16))
-                setOnClickListener { onFlash?.invoke(); if (i != chosen) onPick(i) }
-            }, LinearLayout.LayoutParams(0, -2, 1f))
+                setOnClickListener { select(key); if (i != chosen) onPick(i) }
+            }.also { box.addView(it, LinearLayout.LayoutParams(0, -2, 1f)) }
         }
+        // chosen = white bold, other = grey; blue while being adjusted
+        activeSetters[key] = { on ->
+            views.forEachIndexed { i, tv ->
+                if (i == chosen) {
+                    tv.typeface = IDrive.BOLD
+                    tv.setTextColor(if (on) IDrive.BLUE_LIGHT else IDrive.TEXT)
+                } else {
+                    tv.typeface = IDrive.REGULAR
+                    tv.setTextColor(IDrive.TRACK)
+                }
+            }
+        }
+        activeSetters[key]?.invoke(false)
         return box
     }
 

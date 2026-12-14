@@ -31,6 +31,7 @@ class MonitorService : Service() {
     private lateinit var thread: HandlerThread
     private lateinit var handler: Handler
     private var lastTop: String? = null
+    private var lastSw: Int? = null
 
     private val tick = object : Runnable {
         override fun run() {
@@ -76,6 +77,11 @@ class MonitorService : Service() {
         val ill = WitsBridge.statusInt("ill").toIntOrNull()
         val ccd = WitsBridge.statusInt("ccd").toIntOrNull() ?: 0
         val top = WitsBridge.statusString("topApp")
+        // screenSwitch = real backlight state (1 on / 0 off). 0 -> 1 means the screen was woken
+        // (iDrive button, touch, KSW): restart the countdown from that moment.
+        val sw = WitsBridge.statusInt("screenSwitch").toIntOrNull()
+        if (sw == 1 && lastSw == 0) MonitorState.touch()
+        if (sw != null) lastSw = sw
 
         if (ill != null && ill != MonitorState.ill) {
             MonitorState.ill = ill
@@ -95,12 +101,11 @@ class MonitorService : Service() {
         val night = Engine.isNight(this)
         val on = if (night) c.nightTimeoutOn else c.dayTimeoutOn
         if (!on) return
+        if (sw == 0) return            // already dark, nothing to do
         val ms = if (night) c.nightTimeoutMs else c.dayTimeoutMs
         val now = System.currentTimeMillis()
         if (now - MonitorState.lastActivity >= ms) {
-            // Send SCREEN_OFF and restart the countdown. If something we can't see
-            // (iDrive button, KSW wake) turns the screen back on, it goes off again
-            // after the next full period. Re-sending while already off is harmless.
+            // Send SCREEN_OFF and restart the countdown (the wake is caught via screenSwitch).
             MonitorState.lastOffError = WitsBridge.screenOff()
             MonitorState.lastOffAt = now
             MonitorState.lastActivity = now

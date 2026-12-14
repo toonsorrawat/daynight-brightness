@@ -201,6 +201,9 @@ class SegmentBar(ctx: Context) : View(ctx) {
     var value = 0
         set(v) { field = (v.coerceIn(0, 100) / 5) * 5; invalidate() }
     var onChange: ((Int) -> Unit)? = null
+    /** true while this value is being adjusted: blocks turn blue. */
+    var active = false
+        set(v) { field = v; fill.color = if (v) IDrive.BLUE_LIGHT else IDrive.TEXT; invalidate() }
 
     private val d = ctx.resources.displayMetrics.density
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = IDrive.TEXT }
