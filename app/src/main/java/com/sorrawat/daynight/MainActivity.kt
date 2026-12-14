@@ -252,7 +252,7 @@ class MainActivity : Activity() {
     }
 
     private fun levelRow(key: String, icon: LineIcon.Kind, label: String, get: () -> Int, set: (Int) -> Unit): View {
-        val value = text(21f, IDrive.MEDIUM, IDrive.SUB).apply { text = "${get()}%" }
+        val value = text(21f, IDrive.SEMIBOLD, IDrive.BLUE_LIGHT).apply { text = "${get()}%" }
         val bar = SegmentBar(this).apply { this.value = get() }
         fun setLevel(v: Int) {
             val nv = v.coerceIn(0, 100)
@@ -538,9 +538,15 @@ class MainActivity : Activity() {
             maxLines = 1
             setPadding(dp(22), 0, 0, 0)
         })
-        if (labelExtra != null) lab.addView(labelExtra, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(14) })
+        if (labelExtra != null) {
+            // value sits in its own right-aligned column at the end of the label area,
+            // so "off" / "on" and the % never run together and all % line up
+            lab.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+            lab.addView(labelExtra, LinearLayout.LayoutParams(dp(84), -2).apply { leftMargin = dp(16) })
+            (labelExtra as? TextView)?.gravity = Gravity.END
+        }
         labels[key] = lab
-        line.addView(lab, LinearLayout.LayoutParams(dp(360), -2))
+        line.addView(lab, LinearLayout.LayoutParams(dp(420), -2))
 
         val midBox = FrameLayout(this).apply {
             if (onClick != null) {
