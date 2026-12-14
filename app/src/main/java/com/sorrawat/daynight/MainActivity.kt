@@ -299,7 +299,7 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
             }
-            loc.addView(text(19f, IDrive.MEDIUM, IDrive.SUB).apply {
+            loc.addView(text(21f, IDrive.MEDIUM, IDrive.SUB).apply {
                 text = cfg.province
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
@@ -313,7 +313,7 @@ class MainActivity : Activity() {
                     if (m == null) continue
                     loc.addView(LineIcon(this, kind).apply { color = IDrive.MUTED },
                         LinearLayout.LayoutParams(dp(20), dp(20)).apply { leftMargin = dp(18) })
-                    loc.addView(text(16f, IDrive.REGULAR, IDrive.MUTED).apply {
+                    loc.addView(text(21f, IDrive.REGULAR, IDrive.MUTED).apply {
                         text = Engine.fmt(m)
                         setPadding(dp(5), 0, 0, 0)
                     })
@@ -321,7 +321,7 @@ class MainActivity : Activity() {
             }
             list.addView(row("location", LineIcon.Kind.PIN, "Location", loc, chevron()) { pickProvince() })
 
-            val nightAt = text(18f, IDrive.REGULAR, IDrive.MUTED)
+            val nightAt = text(21f, IDrive.REGULAR, IDrive.MUTED)
             fun refreshNightAt() {
                 val zone = ZoneId.systemDefault()
                 val set = Sun.minutes(LocalDate.now(), cfg.lat, cfg.lon, false, zone)
@@ -352,7 +352,7 @@ class MainActivity : Activity() {
 
         if (!IdleService.connected && (cfg.dayTimeoutOn || cfg.nightTimeoutOn)) {
             list.addView(row("touch", LineIcon.Kind.TOUCH, "Touch detection",
-                text(17f, IDrive.MEDIUM, IDrive.SUB).apply { text = "Turn on" }, chevron()) {
+                text(21f, IDrive.MEDIUM, IDrive.SUB).apply { text = "Turn on" }, chevron()) {
                 toast("Turn on \"${getString(R.string.acc_label)}\"")
                 startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             })
@@ -360,7 +360,7 @@ class MainActivity : Activity() {
 
         val ok = Engine.canWrite(this)
         list.addView(row("permission", LineIcon.Kind.SHIELD, "Permission",
-            text(17f, IDrive.MEDIUM, if (ok) IDrive.SUB else IDrive.RED).apply {
+            text(21f, IDrive.MEDIUM, if (ok) IDrive.SUB else IDrive.RED).apply {
                 text = if (ok) "Granted" else "Allow (required)"
             }, if (ok) null else chevron()) {
             startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName")))
@@ -376,7 +376,7 @@ class MainActivity : Activity() {
             else -> cur
         }
         list.addView(row("update", LineIcon.Kind.DOWNLOAD, "Software update",
-            text(17f, IDrive.MEDIUM, if (hasNew) IDrive.RED else IDrive.SUB).apply {
+            text(21f, IDrive.MEDIUM, if (hasNew) IDrive.RED else IDrive.SUB).apply {
                 text = updText
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
@@ -386,7 +386,7 @@ class MainActivity : Activity() {
         })
 
         list.addView(row("diag", LineIcon.Kind.EYE, "Diagnostics",
-            text(17f, IDrive.MEDIUM, IDrive.SUB).apply { text = "Light sensor · KSW status" }, chevron()) {
+            text(21f, IDrive.MEDIUM, IDrive.SUB).apply { text = "Light sensor · KSW status" }, chevron()) {
             startActivity(Intent(this, DiagnosticsActivity::class.java))
         })
     }
@@ -575,7 +575,7 @@ class MainActivity : Activity() {
         trailing: View? = null, onCenter: ((TextView) -> Unit)? = null,
         extra: View? = null, plusAtEdge: Boolean = false
     ): View {
-        val center = text(22f, IDrive.MEDIUM, IDrive.TEXT).apply {
+        val center = text(21f, IDrive.MEDIUM, IDrive.TEXT).apply {
             text = label()
             gravity = Gravity.CENTER
         }
@@ -646,7 +646,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         items.forEachIndexed { i, s ->
-            box.addView(text(18f, if (i == chosen) IDrive.BOLD else IDrive.REGULAR,
+            box.addView(text(21f, if (i == chosen) IDrive.BOLD else IDrive.REGULAR,
                 if (i == chosen) IDrive.BLUE_LIGHT else IDrive.SUB).apply {
                 text = s
                 letterSpacing = 0.06f
