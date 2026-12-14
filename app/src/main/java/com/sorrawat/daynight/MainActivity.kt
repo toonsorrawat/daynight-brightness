@@ -280,7 +280,7 @@ class MainActivity : Activity() {
         val edge = FrameLayout(this).apply {
             addView(plus, FrameLayout.LayoutParams(dp(56), dp(56), Gravity.END or Gravity.CENTER_VERTICAL))
         }
-        return row(key, icon, label, mid, edge, null, labelExtra = value)
+        return row(key, icon, label, mid, edge, labelExtra = value, onClick = null)
     }
 
     // ================= Settings =================
@@ -516,8 +516,8 @@ class MainActivity : Activity() {
      * One list row: [icon + label (blue fade when selected)] [middle] [trailing].
      * Tapping the label selects the row and runs [onClick].
      */
-    private fun row(key: String, icon: LineIcon.Kind, label: String, middle: View?, trailing: View?, onClick: (() -> Unit)?,
-                    labelExtra: View? = null): View {
+    private fun row(key: String, icon: LineIcon.Kind, label: String, middle: View?, trailing: View?,
+                    labelExtra: View? = null, onClick: (() -> Unit)?): View {
         val line = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
