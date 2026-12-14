@@ -615,7 +615,7 @@ class MainActivity : Activity() {
      * Tapping the label selects the row and runs [onClick].
      */
     private fun row(key: String, icon: LineIcon.Kind, label: String, middle: View?, trailing: View?,
-                    labelExtra: View? = null, onClick: (() -> Unit)? = null, trailWidth: Int = 88): View {
+                    labelExtra: View? = null, trailWidth: Int = 88, onClick: (() -> Unit)? = null): View {
         val line = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
