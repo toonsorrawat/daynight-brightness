@@ -14,6 +14,8 @@ import android.provider.Settings
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.KeyEvent
+import android.view.ViewGroup
 import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
@@ -51,6 +53,13 @@ class MainActivity : Activity() {
         }
     }
     private val rail = mutableMapOf<Page, Pair<LineIcon, TextView>>()
+    private val railBoxes = mutableMapOf<Page, View>()
+
+    // iDrive controller: rotate = move between rows (or adjust while editing), press = edit / open
+    private class RowCtl(val adjust: ((Int) -> Unit)?, val press: (() -> Unit)?)
+    private val ctls = LinkedHashMap<String, RowCtl>()
+    private var knobKey: String? = null
+    private var editing = false
     private val labels = mutableMapOf<String, View>()
     private lateinit var header: TextView
     private lateinit var range: TextView
@@ -128,7 +137,73 @@ class MainActivity : Activity() {
         right.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         root.addView(right, LinearLayout.LayoutParams(0, -1, 1f))
 
+        root.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS   // we draw our own focus
         setContentView(root)
+    }
+
+    // ================= iDrive controller =================
+
+    private fun targets(): List<String> =
+        listOf("rail:DAY", "rail:NIGHT", "rail:SETTINGS") + ctls.keys
+
+    override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        val dir = when (e.keyCode) {
+            KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT,
+            KeyEvent.KEYCODE_NAVIGATE_NEXT, KeyEvent.KEYCODE_TAB -> if (e.isShiftPressed) -1 else 1
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_LEFT,
+            KeyEvent.KEYCODE_NAVIGATE_PREVIOUS -> -1
+            else -> 0
+        }
+        val press = e.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || e.keyCode == KeyEvent.KEYCODE_ENTER ||
+            e.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER || e.keyCode == KeyEvent.KEYCODE_BUTTON_A
+        val back = e.keyCode == KeyEvent.KEYCODE_BACK || e.keyCode == KeyEvent.KEYCODE_ESCAPE
+        if (dir == 0 && !press && !(back && (editing || knobKey != null))) return super.dispatchKeyEvent(e)
+        if (e.action != KeyEvent.ACTION_DOWN) return true
+        MonitorState.touch()
+        when {
+            dir != 0 -> knobRotate(dir)
+            press -> knobPress()
+            back -> { if (editing) editing = false else knobKey = null; paintSelection() }
+        }
+        return true
+    }
+
+    override fun dispatchGenericMotionEvent(e: MotionEvent): Boolean {
+        if (e.action == MotionEvent.ACTION_SCROLL) {
+            val v = e.getAxisValue(MotionEvent.AXIS_VSCROLL)
+            if (v != 0f) { MonitorState.touch(); knobRotate(if (v > 0) -1 else 1); return true }
+        }
+        return super.dispatchGenericMotionEvent(e)
+    }
+
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        if (e.actionMasked == MotionEvent.ACTION_DOWN && knobKey != null) {
+            knobKey = null; editing = false; paintSelection()
+        }
+        return super.dispatchTouchEvent(e)
+    }
+
+    private fun knobRotate(dir: Int) {
+        val k = knobKey
+        if (editing && k != null) { ctls[k]?.adjust?.invoke(dir); paintSelection(); return }
+        val t = targets()
+        knobKey = if (k == null || k !in t) {
+            ctls.keys.firstOrNull() ?: "rail:${page.name}"
+        } else {
+            t[(t.indexOf(k) + dir).coerceIn(0, t.size - 1)]
+        }
+        paintSelection()
+        knobKey?.let { key -> labels[key]?.let { v -> (v.parent as? View)?.let { row -> scroll.smoothScrollTo(0, (row.top - dp(40)).coerceAtLeast(0)) } } }
+    }
+
+    private fun knobPress() {
+        val k = knobKey ?: run { knobRotate(1); return }
+        if (k.startsWith("rail:")) { show(Page.valueOf(k.removePrefix("rail:"))); return }
+        val c = ctls[k] ?: return
+        when {
+            c.adjust != null -> { editing = !editing; paintSelection() }
+            c.press != null -> c.press.invoke()
+        }
     }
 
     override fun onUserInteraction() {
@@ -168,6 +243,7 @@ class MainActivity : Activity() {
         val t = text(15f, IDrive.MEDIUM, IDrive.SUB).apply { text = label; gravity = Gravity.CENTER }
         box.addView(t)
         rail[p] = icon to t
+        railBoxes[p] = box
         return box
     }
 
@@ -184,6 +260,8 @@ class MainActivity : Activity() {
     private fun rebuild() {
         val keep = scroll.scrollY
         labels.clear()
+        ctls.clear()
+        editing = false
         header.text = page.name
         val (ds, ns) = Engine.bounds(this, LocalDate.now())
         range.text = when (page) {
@@ -212,10 +290,25 @@ class MainActivity : Activity() {
 
     private fun paintSelection() {
         for ((key, v) in labels) {
-            v.background = if (key == activeKey) GradientDrawable(
-                GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(IDrive.BLUE, IDrive.BLUE, Color.TRANSPARENT)
-            ) else null
+            v.background = when {
+                key == knobKey && editing -> GradientDrawable().apply {
+                    // editing with the controller: solid blue with a white frame
+                    setColor(IDrive.BLUE)
+                    setStroke(dp(2), Color.WHITE)
+                    cornerRadius = dp(4).toFloat()
+                }
+                key == knobKey || key == activeKey -> GradientDrawable(
+                    GradientDrawable.Orientation.LEFT_RIGHT,
+                    intArrayOf(IDrive.BLUE, IDrive.BLUE, Color.TRANSPARENT)
+                )
+                else -> null
+            }
+        }
+        for ((p, box) in railBoxes) {
+            box.background = if (knobKey == "rail:${p.name}") GradientDrawable().apply {
+                setStroke(dp(2), IDrive.BLUE_LIGHT)
+                cornerRadius = dp(8).toFloat()
+            } else null
         }
     }
 
@@ -280,7 +373,9 @@ class MainActivity : Activity() {
         val edge = FrameLayout(this).apply {
             addView(plus, FrameLayout.LayoutParams(dp(56), dp(56), Gravity.END or Gravity.CENTER_VERTICAL))
         }
-        return row(key, icon, label, mid, edge, labelExtra = value, onClick = null)
+        return row(key, icon, label, mid, edge, labelExtra = value, onClick = null).also {
+            ctls[key] = RowCtl({ d -> setLevel(get() + 5 * d) }, null)
+        }
     }
 
     // ================= Settings =================
@@ -293,6 +388,11 @@ class MainActivity : Activity() {
             select("sun")
             changed()
         }, null, null))
+        ctls["sun"] = RowCtl(null) {
+            cfg.autoSun = !cfg.autoSun
+            select("sun")
+            changed()
+        }
 
         if (cfg.autoSun) {
             val loc = LinearLayout(this).apply {
@@ -546,6 +646,7 @@ class MainActivity : Activity() {
             (labelExtra as? TextView)?.gravity = Gravity.END
         }
         labels[key] = lab
+        ctls[key] = RowCtl(null, onClick)
         line.addView(lab, LinearLayout.LayoutParams(dp(420), -2))
 
         val midBox = FrameLayout(this).apply {
@@ -593,7 +694,7 @@ class MainActivity : Activity() {
         mid.addView(pmButton("−") { step(-1); center.text = label(); select(key) })
         mid.addView(group, LinearLayout.LayoutParams(0, -2, 1f))
         val plus = pmButton("+") { step(1); center.text = label(); select(key) }
-        return if (plusAtEdge) {
+        val v = if (plusAtEdge) {
             // + sits in the trailing column, lined up with the › of the other rows
             val edge = FrameLayout(this).apply { addView(plus, FrameLayout.LayoutParams(dp(56), dp(56), Gravity.END or Gravity.CENTER_VERTICAL)) }
             row(key, icon, title, mid, edge, null)
@@ -601,6 +702,8 @@ class MainActivity : Activity() {
             mid.addView(plus)
             row(key, icon, title, mid, trailing, null)
         }
+        ctls[key] = RowCtl({ d -> step(d); center.text = label(); select(key) }, null)
+        return v
     }
 
     /** Frameless − / + that repeats (and speeds up) while held. */

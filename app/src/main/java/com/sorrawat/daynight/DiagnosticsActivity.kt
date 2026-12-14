@@ -133,8 +133,22 @@ class DiagnosticsActivity : Activity(), SensorEventListener {
 
     override fun onPause() {
         super.onPause()
-        sensors.unregisterListener(this)
-        bg.removeCallbacks(poll)
+        // keep recording while you switch to the iDrive screen; stop polling only when not recording
+        if (!recording) {
+            sensors.unregisterListener(this)
+            bg.removeCallbacks(poll)
+        }
+    }
+
+    @Volatile private var lastKey = ""
+    private var keyCount = 0
+    override fun dispatchKeyEvent(e: android.view.KeyEvent): Boolean {
+        if (e.action == android.view.KeyEvent.ACTION_DOWN) {
+            keyCount++
+            lastKey = android.view.KeyEvent.keyCodeToString(e.keyCode) + " #" + keyCount
+        }
+        if (e.keyCode == android.view.KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(e)
+        return true
     }
 
     override fun onDestroy() {
@@ -159,8 +173,18 @@ class DiagnosticsActivity : Activity(), SensorEventListener {
     private fun collect(): LinkedHashMap<String, String> {
         val m = LinkedHashMap<String, String>()
         lux?.let { m["android.lux"] = "%.1f".format(it) }
+        if (lastKey.isNotEmpty()) m["android.key"] = lastKey
+        try {
+            val pm = getSystemService(POWER_SERVICE) as android.os.PowerManager
+            m["android.interactive"] = pm.isInteractive.toString()
+            val dm = getSystemService(DISPLAY_SERVICE) as android.hardware.display.DisplayManager
+            m["android.displayState"] = when (dm.getDisplay(0)?.state) { 1 -> "OFF"; 2 -> "ON"; 3 -> "DOZE"; 4 -> "DOZE_SUSPEND"; null -> "?"; else -> "other" }
+        } catch (_: Throwable) {}
+        m["app.screenOffAt"] = if (MonitorState.lastOffAt == 0L) "-" else
+            java.time.Instant.ofEpochMilli(MonitorState.lastOffAt).atZone(java.time.ZoneId.systemDefault()).toLocalTime().withNano(0).toString()
         for (k in listOf("acc", "ill", "ccd", "epb", "rlight", "llight", "lastMode", "screenSwitch",
-            "systemMode", "carDoor", "mcu_volume_level", "callStatus")) {
+            "systemMode", "carDoor", "mcu_volume_level", "callStatus", "screenStatus", "backLight",
+            "screenOff", "lcdStatus", "bkLight", "videoStatus", "carplayStatus")) {
             m[k] = WitsBridge.statusInt(k)
         }
         m["dormant"] = WitsBridge.statusBool("dormant")
