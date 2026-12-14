@@ -646,7 +646,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         items.forEachIndexed { i, s ->
-            box.addView(text(18f, if (i == chosen) IDrive.SEMIBOLD else IDrive.MEDIUM,
+            box.addView(text(18f, if (i == chosen) IDrive.BOLD else IDrive.REGULAR,
                 if (i == chosen) IDrive.BLUE_LIGHT else IDrive.SUB).apply {
                 text = s
                 letterSpacing = 0.06f

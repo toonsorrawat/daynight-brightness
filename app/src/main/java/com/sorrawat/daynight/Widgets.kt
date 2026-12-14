@@ -18,6 +18,7 @@ object IDrive {
     lateinit var REGULAR: Typeface
     lateinit var MEDIUM: Typeface
     lateinit var SEMIBOLD: Typeface
+    lateinit var BOLD: Typeface
 
     fun init(ctx: Context) {
         if (::REGULAR.isInitialized) return
@@ -25,6 +26,7 @@ object IDrive {
         REGULAR = runCatching { r.getFont(R.font.barlow_regular) }.getOrDefault(Typeface.DEFAULT)
         MEDIUM = runCatching { r.getFont(R.font.barlow_medium) }.getOrDefault(Typeface.DEFAULT)
         SEMIBOLD = runCatching { r.getFont(R.font.barlow_semibold) }.getOrDefault(Typeface.DEFAULT_BOLD)
+        BOLD = runCatching { r.getFont(R.font.barlow_bold) }.getOrDefault(Typeface.DEFAULT_BOLD)
     }
 
     val BG_TOP = Color.parseColor("#121A2B")
