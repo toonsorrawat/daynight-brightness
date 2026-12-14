@@ -97,11 +97,11 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
         }
-        left.addView(View(this), LinearLayout.LayoutParams(1, dp(66)))
+        left.addView(View(this), LinearLayout.LayoutParams(1, dp(56)))
         left.addView(railItem(Page.DAY, LineIcon.Kind.SUN, "Day"))
         left.addView(railItem(Page.NIGHT, LineIcon.Kind.MOON, "Night"))
         left.addView(railItem(Page.SETTINGS, LineIcon.Kind.GEAR, "Settings"))
-        root.addView(left, LinearLayout.LayoutParams(dp(120), -1))
+        root.addView(left, LinearLayout.LayoutParams(dp(146), -1))
 
         // right: header + rows
         val right = LinearLayout(this).apply {
@@ -145,27 +145,40 @@ class MainActivity : Activity() {
 
     // ================= iDrive controller =================
 
-    private fun targets(): List<String> =
-        listOf("rail:DAY", "rail:NIGHT", "rail:SETTINGS") + ctls.keys
+    /*
+     * iDrive controller, 3 levels:
+     *   1 rail (Day/Night/Settings)  move = switch page now · press/right = into rows · left = – · BACK = leave app
+     *   2 rows of the page            move = next row (stays in page) · press/right = edit / open · left/BACK = rail
+     *   3 editing a value             move = adjust · press/left/BACK = back to rows · right = –
+     * "move" = rotate, push up/down, scroll wheel.
+     */
+    private fun railKey(p: Page = page) = "rail:${p.name}"
 
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
-        val dir = when (e.keyCode) {
-            KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT,
-            KeyEvent.KEYCODE_NAVIGATE_NEXT, KeyEvent.KEYCODE_TAB -> if (e.isShiftPressed) -1 else 1
-            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_LEFT,
-            KeyEvent.KEYCODE_NAVIGATE_PREVIOUS -> -1
+        val code = e.keyCode
+        val move = when (code) {
+            KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_NAVIGATE_NEXT -> 1
+            KeyEvent.KEYCODE_TAB -> if (e.isShiftPressed) -1 else 1
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_NAVIGATE_PREVIOUS -> -1
             else -> 0
         }
-        val press = e.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || e.keyCode == KeyEvent.KEYCODE_ENTER ||
-            e.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER || e.keyCode == KeyEvent.KEYCODE_BUTTON_A
-        val back = e.keyCode == KeyEvent.KEYCODE_BACK || e.keyCode == KeyEvent.KEYCODE_ESCAPE
-        if (dir == 0 && !press && !(back && (editing || knobKey != null))) return super.dispatchKeyEvent(e)
+        val press = code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER ||
+            code == KeyEvent.KEYCODE_NUMPAD_ENTER || code == KeyEvent.KEYCODE_BUTTON_A
+        val right = code == KeyEvent.KEYCODE_DPAD_RIGHT
+        val left = code == KeyEvent.KEYCODE_DPAD_LEFT
+        val back = code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_ESCAPE
+        val k = knobKey
+        val onRail = k != null && k.startsWith("rail:")
+        // BACK on the rail (or with no controller focus) leaves the app as usual
+        if (back && (k == null || onRail)) return super.dispatchKeyEvent(e)
+        if (move == 0 && !press && !right && !left && !back) return super.dispatchKeyEvent(e)
         if (e.action != KeyEvent.ACTION_DOWN) return true
         MonitorState.touch()
         when {
-            dir != 0 -> knobRotate(dir)
+            move != 0 -> knobMove(move)
             press -> knobPress()
-            back -> { if (editing) editing = false else knobKey = null; paintSelection() }
+            right -> if (!editing) knobPress()
+            left || back -> knobBack()
         }
         return true
     }
@@ -173,7 +186,7 @@ class MainActivity : Activity() {
     override fun dispatchGenericMotionEvent(e: MotionEvent): Boolean {
         if (e.action == MotionEvent.ACTION_SCROLL) {
             val v = e.getAxisValue(MotionEvent.AXIS_VSCROLL)
-            if (v != 0f) { MonitorState.touch(); knobRotate(if (v > 0) -1 else 1); return true }
+            if (v != 0f) { MonitorState.touch(); knobMove(if (v > 0) -1 else 1); return true }
         }
         return super.dispatchGenericMotionEvent(e)
     }
@@ -185,27 +198,51 @@ class MainActivity : Activity() {
         return super.dispatchTouchEvent(e)
     }
 
-    private fun knobRotate(dir: Int) {
+    private fun knobMove(dir: Int) {
         val k = knobKey
-        if (editing && k != null) { ctls[k]?.adjust?.invoke(dir); paintSelection(); return }
-        val t = targets()
-        knobKey = if (k == null || k !in t) {
-            ctls.keys.firstOrNull() ?: "rail:${page.name}"
-        } else {
-            t[(t.indexOf(k) + dir).coerceIn(0, t.size - 1)]
+        when {
+            k == null -> knobKey = railKey()                       // first touch of the controller
+            k.startsWith("rail:") -> {                             // level 1: switch page right away
+                val pages = Page.values()
+                val p = pages[(pages.indexOf(page) + dir).coerceIn(0, pages.size - 1)]
+                knobKey = railKey(p)
+                if (p != page) { show(p); return }
+            }
+            editing -> { ctls[k]?.adjust?.invoke(dir); paintSelection(); return }   // level 3
+            else -> {                                              // level 2: rows of this page only
+                val keys = ctls.keys.toList()
+                if (keys.isEmpty()) return
+                knobKey = keys[(keys.indexOf(k).coerceAtLeast(0) + dir).coerceIn(0, keys.size - 1)]
+            }
         }
         paintSelection()
-        knobKey?.let { key -> labels[key]?.let { v -> (v.parent as? View)?.let { row -> scroll.smoothScrollTo(0, (row.top - dp(40)).coerceAtLeast(0)) } } }
+        scrollToKnob()
     }
 
     private fun knobPress() {
-        val k = knobKey ?: run { knobRotate(1); return }
-        if (k.startsWith("rail:")) { show(Page.valueOf(k.removePrefix("rail:"))); return }
+        val k = knobKey ?: run { knobKey = railKey(); paintSelection(); return }
+        if (k.startsWith("rail:")) {                               // level 1 -> 2
+            knobKey = ctls.keys.firstOrNull() ?: return
+            paintSelection(); scrollToKnob(); return
+        }
         val c = ctls[k] ?: return
         when {
-            c.adjust != null -> { editing = !editing; paintSelection() }
+            c.adjust != null -> { editing = !editing; paintSelection() }   // 2 <-> 3
             c.press != null -> c.press.invoke()
         }
+    }
+
+    private fun knobBack() {
+        val k = knobKey ?: return
+        if (editing) editing = false                               // 3 -> 2
+        else if (!k.startsWith("rail:")) knobKey = railKey()       // 2 -> 1
+        paintSelection()
+    }
+
+    private fun scrollToKnob() {
+        val k = knobKey ?: return
+        if (k.startsWith("rail:")) return
+        labels[k]?.let { v -> (v.parent as? View)?.let { row -> scroll.smoothScrollTo(0, (row.top - dp(40)).coerceAtLeast(0)) } }
     }
 
     override fun onUserInteraction() {
@@ -236,17 +273,19 @@ class MainActivity : Activity() {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(8), dp(12), dp(8), dp(12))
+            setPadding(dp(10), dp(12), dp(10), dp(12))
             isClickable = true
             setOnClickListener { show(p) }
         }
         val icon = LineIcon(this, kind)
-        box.addView(icon, LinearLayout.LayoutParams(dp(40), dp(40)))
-        val t = text(15f, IDrive.MEDIUM, IDrive.SUB).apply { text = label; gravity = Gravity.CENTER }
+        box.addView(icon, LinearLayout.LayoutParams(dp(56), dp(56)))
+        val t = text(16f, IDrive.SEMIBOLD, IDrive.SUB).apply { text = label; gravity = Gravity.CENTER; setPadding(0, dp(4), 0, 0) }
         box.addView(t)
         rail[p] = icon to t
         railBoxes[p] = box
-        return box
+        return box.also {
+            it.layoutParams = LinearLayout.LayoutParams(dp(130), -2).apply { bottomMargin = dp(14) }
+        }
     }
 
     private fun show(p: Page) {
@@ -301,9 +340,12 @@ class MainActivity : Activity() {
         }
         for ((key, f) in activeSetters) f((key == knobKey && editing) || key == activeKey)
         for ((p, box) in railBoxes) {
-            box.background = if (knobKey == "rail:${p.name}") GradientDrawable().apply {
-                setStroke(dp(2), IDrive.BLUE_LIGHT)
-                cornerRadius = dp(8).toFloat()
+            val current = p == page
+            val focused = knobKey == "rail:${p.name}"
+            box.background = if (current || focused) GradientDrawable().apply {
+                cornerRadius = dp(10).toFloat()
+                if (current) setColor(Color.argb(31, 74, 163, 255))
+                if (focused) setStroke(dp(2), IDrive.BLUE_LIGHT)
             } else null
         }
     }
