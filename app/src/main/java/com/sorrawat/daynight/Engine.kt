@@ -26,6 +26,22 @@ class Config(ctx: Context) {
     private val p: SharedPreferences =
         ctx.getSharedPreferences("config", Context.MODE_PRIVATE)
 
+    init {
+        // v2 scale: % now means the KSW backlight %, not linear 0-255.
+        // Convert saved values once so the screen looks about the same as before.
+        if (!p.getBoolean("scaleV2", false)) {
+            val e = p.edit()
+            for (k in listOf("dayPct", "nightPct", "dayHlPct", "nightHlPct")) {
+                if (p.contains(k)) {
+                    val old = p.getInt(k, 0).coerceIn(0, 100)
+                    val ksw = KswScale.kswPercent(((old * 255 + 50) / 100).coerceIn(1, 255))
+                    e.putInt(k, KswScale.appStepFor(ksw))
+                }
+            }
+            e.putBoolean("scaleV2", true).apply()
+        }
+    }
+
     var dayPct: Int
         get() = r10(p.getInt("dayPct", 80))
         set(v) = p.edit().putInt("dayPct", v).apply()
@@ -187,9 +203,8 @@ object Engine {
             cr, Settings.System.SCREEN_BRIGHTNESS_MODE,
             Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
         )
-        // 0 % = the lowest level the panel can show (never fully black)
-        val value = (pct.coerceIn(0, 100) * 255 + 50) / 100
-        Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS, value.coerceIn(1, 255))
+        // pct is on the KSW backlight scale (what KSW shows as "Brightness")
+        Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS, KswScale.toSetting(pct))
         return true
     }
 
@@ -259,5 +274,55 @@ object Engine {
         val m = parts[1].toIntOrNull() ?: return null
         if (h !in 0..23 || m !in 0..59) return null
         return h * 60 + m
+    }
+}
+
+
+/**
+ * KSW turns Settings.System.screen_brightness (0-255) into the backlight % it sends to the MCU with
+ * Android's gamma curve (BrightnessUtils.convertLinearToGamma(v, 10, 255) -> % of 1023).
+ * Only 71 % values are reachable; below 25 % the app steps map to the nearest reachable ones:
+ * app 0/5/10/15/20/25 -> KSW 0/11/16/19/22/25, from 30 % up app % = KSW %.
+ */
+object KswScale {
+    private const val A = 0.17883277
+    private const val B = 0.28466892
+    private const val C = 0.55991073
+
+    fun kswPercent(v: Int): Int {
+        val x = (v - 10) / 245.0 * 12.0
+        if (x < 0) return 0
+        val r = if (x <= 1) Math.sqrt(x) * 0.5 else A * Math.log(x - B) + C
+        val gamma = Math.round(r * 1023).toDouble()
+        return Math.round(gamma / 1023.0 * 100).toInt()
+    }
+
+    private val LOW = mapOf(0 to 0, 5 to 11, 10 to 16, 15 to 19, 20 to 22, 25 to 25)
+
+    /** Backlight % (KSW) that an app step gives. */
+    fun target(appPct: Int): Int = LOW[appPct] ?: appPct
+
+    /** screen_brightness value (1..255) whose KSW % is closest to the step's target. */
+    fun toSetting(appPct: Int): Int {
+        val t = target(appPct.coerceIn(0, 100))
+        if (t == 0) return 1
+        var best = 255
+        var bestD = Int.MAX_VALUE
+        for (v in 11..255) {
+            val d = Math.abs(kswPercent(v) - t)
+            if (d < bestD) { bestD = d; best = v }
+        }
+        return best
+    }
+
+    /** Nearest app step (multiple of 5) for a KSW %. */
+    fun appStepFor(ksw: Int): Int {
+        var best = 0
+        var bestD = Int.MAX_VALUE
+        for (step in 0..100 step 5) {
+            val d = Math.abs(target(step) - ksw)
+            if (d < bestD) { bestD = d; best = step }
+        }
+        return best
     }
 }
