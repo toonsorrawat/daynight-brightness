@@ -647,7 +647,7 @@ class MainActivity : Activity() {
         }
         items.forEachIndexed { i, s ->
             box.addView(text(18f, if (i == chosen) IDrive.SEMIBOLD else IDrive.MEDIUM,
-                if (i == chosen) IDrive.RED else IDrive.SUB).apply {
+                if (i == chosen) IDrive.BLUE_LIGHT else IDrive.SUB).apply {
                 text = s
                 letterSpacing = 0.06f
                 gravity = Gravity.CENTER
