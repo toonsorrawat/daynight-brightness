@@ -252,7 +252,7 @@ class MainActivity : Activity() {
     }
 
     private fun levelRow(key: String, icon: LineIcon.Kind, label: String, get: () -> Int, set: (Int) -> Unit): View {
-        val value = text(21f, IDrive.SEMIBOLD, IDrive.BLUE_LIGHT).apply { text = "${get()}%" }
+        val value = text(23f, IDrive.SEMIBOLD, IDrive.TEXT).apply { text = "${get()}%" }
         val bar = SegmentBar(this).apply { this.value = get() }
         fun setLevel(v: Int) {
             val nv = v.coerceIn(0, 100)
