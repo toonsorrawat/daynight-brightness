@@ -363,15 +363,14 @@ class MainActivity : Activity() {
             val v = get()
             return if (v % 10 != 0) (if (dir > 0) (v / 10 + 1) * 10 else v / 10 * 10) else v + dir * 10
         }
-        mid.addView(pmButton("−", { setLevel(held(-1)) }) { setLevel(get() - 5) }.apply {
-            layoutParams = LinearLayout.LayoutParams(dp(44), dp(60))
-        })
+        mid.addView(pmButton("−", { setLevel(held(-1)) }) { setLevel(get() - 5) })
         mid.addView(bar, LinearLayout.LayoutParams(0, dp(48), 1f))
         val plus = pmButton("+", { setLevel(held(1)) }) { setLevel(get() + 5) }
         val edge = FrameLayout(this).apply {
             addView(plus, FrameLayout.LayoutParams(dp(56), dp(56), Gravity.END or Gravity.CENTER_VERTICAL))
         }
-        return row(key, icon, label, mid, edge, labelExtra = value, onClick = null).also {
+        // − and + get the same 56 dp box right next to the bar, so the bar sits exactly between them
+        return row(key, icon, label, mid, edge, labelExtra = value, onClick = null, trailWidth = 56).also {
             ctls[key] = RowCtl({ d -> setLevel(get() + 5 * d) }, null)
             activeSetters[key] = { on -> bar.active = on }
         }
@@ -616,7 +615,7 @@ class MainActivity : Activity() {
      * Tapping the label selects the row and runs [onClick].
      */
     private fun row(key: String, icon: LineIcon.Kind, label: String, middle: View?, trailing: View?,
-                    labelExtra: View? = null, onClick: (() -> Unit)? = null): View {
+                    labelExtra: View? = null, onClick: (() -> Unit)? = null, trailWidth: Int = 88): View {
         val line = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -664,7 +663,7 @@ class MainActivity : Activity() {
             }
         }
         if (trailing != null) trail.addView(trailing, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_VERTICAL))
-        line.addView(trail, LinearLayout.LayoutParams(dp(88), -2).apply { leftMargin = dp(8) })
+        line.addView(trail, LinearLayout.LayoutParams(dp(trailWidth), -2).apply { if (trailWidth == 88) leftMargin = dp(8) })
         return line
     }
 
