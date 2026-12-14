@@ -34,6 +34,12 @@
         </activity>
 
         <activity
+            android:name=".BacklightTestActivity"
+            android:exported="false"
+            android:screenOrientation="landscape"
+            tools:ignore="DiscouragedApi" />
+
+        <activity
             android:name=".DiagnosticsActivity"
             android:exported="false"
             android:screenOrientation="landscape"

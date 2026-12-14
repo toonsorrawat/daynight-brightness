@@ -95,6 +95,19 @@ class DiagnosticsActivity : Activity(), SensorEventListener {
             }
             setOnClickListener { toggleRec() }
         }
+        top.addView(txt(18f, IDrive.SEMIBOLD, IDrive.BLUE_LIGHT).apply {
+            text = "BACKLIGHT TEST"
+            letterSpacing = 0.06f
+            gravity = Gravity.CENTER
+            setPadding(dp(22), 0, dp(22), 0)
+            background = GradientDrawable().apply {
+                cornerRadius = dp(6).toFloat()
+                setStroke(dp(2), IDrive.BLUE_LIGHT)
+            }
+            setOnClickListener {
+                startActivity(android.content.Intent(this@DiagnosticsActivity, BacklightTestActivity::class.java))
+            }
+        }, LinearLayout.LayoutParams(-2, dp(60)).apply { rightMargin = dp(14) })
         top.addView(recBtn, LinearLayout.LayoutParams(-2, dp(60)).apply { rightMargin = dp(4) })
         root.addView(top)
 
