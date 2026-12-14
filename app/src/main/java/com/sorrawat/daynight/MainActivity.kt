@@ -477,7 +477,7 @@ class MainActivity : Activity() {
                     }
                 },
                 step = { dir ->
-                    cfg.sunOffsetMin = (cfg.sunOffsetMin + dir * 5).coerceIn(-60, 60)
+                    cfg.sunOffsetMin = (cfg.sunOffsetMin + dir * 5).coerceIn(-30, 30)
                     refreshNightAt()
                     if (Engine.canWrite(this)) Engine.run(this)
                 },
@@ -536,8 +536,8 @@ class MainActivity : Activity() {
             label = { Engine.fmt(get()) },
             step = { dir ->
                 val cur = get()
-                val next = if (cur % 15 == 0) cur + dir * 15
-                else if (dir > 0) (cur / 15 + 1) * 15 else (cur / 15) * 15
+                val next = if (cur % 30 == 0) cur + dir * 30
+                else if (dir > 0) (cur / 30 + 1) * 30 else (cur / 30) * 30
                 set(Math.floorMod(next, 24 * 60))
                 if (Engine.canWrite(this)) Engine.run(this)
             },

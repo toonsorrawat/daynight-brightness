@@ -76,7 +76,7 @@ class Config(ctx: Context) {
         set(v) = p.edit().putString("province", v).apply()
     /** Minutes after sunset to switch to night (negative = before sunset). */
     var sunOffsetMin: Int
-        get() = p.getInt("sunOffset", 0)
+        get() = (p.getInt("sunOffset", 0) / 5 * 5).coerceIn(-30, 30)
         set(v) = p.edit().putInt("sunOffset", v).apply()
     /** Manual mode: minutes since midnight. */
     var dayStartMin: Int
@@ -87,10 +87,10 @@ class Config(ctx: Context) {
         set(v) = p.edit().putInt("nightStart", v).apply()
     /** Screen-off timeout in ms (Int.MAX_VALUE = never). */
     var dayTimeoutMs: Int
-        get() = p.getInt("dayTimeoutV2", 5 * 60_000)
+        get() = Engine.snapTimeout(p.getInt("dayTimeoutV2", 5 * 60_000))
         set(v) = p.edit().putInt("dayTimeoutV2", v).apply()
     var nightTimeoutMs: Int
-        get() = p.getInt("nightTimeoutV2", 5 * 60_000)
+        get() = Engine.snapTimeout(p.getInt("nightTimeoutV2", 5 * 60_000))
         set(v) = p.edit().putInt("nightTimeoutV2", v).apply()
     /** Brightness while the headlights are on. */
     var dayHlPct: Int
@@ -149,8 +149,11 @@ object Engine {
     const val NEVER = Int.MAX_VALUE
 
     /** 30 s, 1–10 min (step 1), 15–60 min (step 5). */
-    val TIMEOUT_STEPS: IntArray = (listOf(30_000) + (1..10).map { it * 60_000 } +
-        (3..12).map { it * 5 * 60_000 }).toIntArray()
+    /** OFF (separate flag) · 30 s · 1 · 2 · 3 · 5 · 10 · 15 · 30 min */
+    val TIMEOUT_STEPS: IntArray = intArrayOf(30_000, 60_000, 120_000, 180_000, 300_000, 600_000, 900_000, 1_800_000)
+
+    /** Older saved values (e.g. 4 or 45 min) snap to the nearest step. */
+    fun snapTimeout(ms: Int): Int = TIMEOUT_STEPS.minByOrNull { Math.abs(it - ms) } ?: 300_000
 
     fun stepTimeout(current: Int, dir: Int): Int {
         val steps = TIMEOUT_STEPS
