@@ -65,25 +65,37 @@ class DiagnosticsActivity : Activity(), SensorEventListener {
                 GradientDrawable.Orientation.TL_BR,
                 intArrayOf(IDrive.BG_TOP, IDrive.BG_BOTTOM, IDrive.BG_BOTTOM)
             )
-            setPadding(dp(28), dp(18), dp(28), dp(12))
+            setPadding(dp(12), dp(12), dp(28), dp(12))
         }
         val top = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        top.addView(txt(18f, IDrive.SEMIBOLD, IDrive.MUTED).apply {
-            text = "‹  DIAGNOSTICS"
-            letterSpacing = 0.08f
-            setPadding(0, dp(10), dp(20), dp(10))
+        // big back button
+        top.addView(txt(40f, IDrive.REGULAR, IDrive.TEXT).apply {
+            text = "‹"
+            gravity = Gravity.CENTER
+            includeFontPadding = false
             setOnClickListener { finish() }
+        }, LinearLayout.LayoutParams(dp(80), dp(64)))
+        top.addView(txt(18f, IDrive.SEMIBOLD, IDrive.MUTED).apply {
+            text = "DIAGNOSTICS"
+            letterSpacing = 0.08f
+            setPadding(dp(8), 0, 0, 0)
         }, LinearLayout.LayoutParams(0, -2, 1f))
-        recBtn = txt(18f, IDrive.SEMIBOLD, IDrive.RED).apply {
+        // big REC button with an outline
+        recBtn = txt(20f, IDrive.SEMIBOLD, IDrive.RED).apply {
             text = "● REC"
             letterSpacing = 0.06f
-            setPadding(dp(20), dp(10), 0, dp(10))
+            gravity = Gravity.CENTER
+            setPadding(dp(28), 0, dp(28), 0)
+            background = GradientDrawable().apply {
+                cornerRadius = dp(6).toFloat()
+                setStroke(dp(2), IDrive.RED)
+            }
             setOnClickListener { toggleRec() }
         }
-        top.addView(recBtn)
+        top.addView(recBtn, LinearLayout.LayoutParams(-2, dp(60)).apply { rightMargin = dp(4) })
         root.addView(top)
 
         root.addView(section("LIGHT SENSOR (ANDROID)"))

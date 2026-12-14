@@ -532,15 +532,15 @@ class MainActivity : Activity() {
                 setOnClickListener { select(key); onClick() }
             }
         }
-        lab.addView(LineIcon(this, icon), LinearLayout.LayoutParams(dp(28), dp(28)))
+        lab.addView(LineIcon(this, icon), LinearLayout.LayoutParams(dp(32), dp(32)))
         lab.addView(text(21f, IDrive.MEDIUM, IDrive.TEXT).apply {
             text = label
             maxLines = 1
-            setPadding(dp(12), 0, 0, 0)
+            setPadding(dp(22), 0, 0, 0)
         })
         if (labelExtra != null) lab.addView(labelExtra, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(14) })
         labels[key] = lab
-        line.addView(lab, LinearLayout.LayoutParams(dp(340), -2))
+        line.addView(lab, LinearLayout.LayoutParams(dp(360), -2))
 
         val midBox = FrameLayout(this).apply {
             if (onClick != null) {
