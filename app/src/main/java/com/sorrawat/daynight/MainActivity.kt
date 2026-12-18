@@ -497,24 +497,6 @@ class MainActivity : Activity() {
             })
         }
 
-        // Touch screen ON/OFF — OFF puts a touch-eating layer over everything; the iDrive controller still works
-        fun setTouch(on: Boolean) {
-            if (!on && !TouchBlock.allowed(this)) {
-                toast("Allow \"Display over other apps\" for Display Light, then switch Touch off again")
-                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-                return
-            }
-            if (cfg.touchOff == !on) return
-            cfg.touchOff = !on
-            TouchBlock.apply(this)
-            if (!on) toast("Touch off — use the iDrive controller. Comes back on at the next car start.")
-            changed()
-        }
-        list.addView(row("touchscr", LineIcon.Kind.TOUCH, "Touch screen", options(
-            listOf("OFF", "ON"), if (cfg.touchOff) 0 else 1, "touchscr"
-        ) { setTouch(it == 1) }, null, null))
-        ctls["touchscr"] = RowCtl({ d -> setTouch(d > 0) }, null)
-
         val l = latest
         val hasNew = l != null && l.code > Updater.currentCode(this)
         val cur = "v${Updater.currentName(this)}"

@@ -32,7 +32,8 @@ class MonitorService : Service() {
     private lateinit var handler: Handler
     private var lastTop: String? = null
     private var lastSw: Int? = null
-    private var lastAcc: Int? = null
+    /** true only between our own SCREEN_OFF and the next wake — a stale screenSwitch=0 is ignored otherwise */
+    private var weTurnedOff = false
 
     private val tick = object : Runnable {
         override fun run() {
@@ -64,10 +65,7 @@ class MonitorService : Service() {
         handler.post(tick)
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        TouchBlock.apply(this)
-        return START_STICKY
-    }
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
 
     override fun onDestroy() {
         handler.removeCallbacks(tick)
@@ -84,11 +82,10 @@ class MonitorService : Service() {
         // screenSwitch = real backlight state (1 on / 0 off). 0 -> 1 means the screen was woken
         // (iDrive button, touch, KSW): restart the countdown from that moment.
         val sw = WitsBridge.statusInt("screenSwitch").toIntOrNull()
-        // ACC off -> on (car started again without a reboot): touch screen back on
-        val acc = WitsBridge.statusInt("acc").toIntOrNull()
-        if (acc == 1 && lastAcc == 0) { Config(this).touchOff = false; TouchBlock.apply(this) }
-        if (acc != null) lastAcc = acc
-        if (sw == 1 && lastSw == 0) MonitorState.touch()
+        if (sw == 1) {
+            if (lastSw == 0) MonitorState.touch()
+            weTurnedOff = false
+        }
         if (sw != null) lastSw = sw
 
         if (ill != null && ill != MonitorState.ill) {
@@ -109,12 +106,13 @@ class MonitorService : Service() {
         val night = Engine.isNight(this)
         val on = if (night) c.nightTimeoutOn else c.dayTimeoutOn
         if (!on) return
-        if (sw == 0) return            // already dark, nothing to do
+        if (weTurnedOff && sw == 0) return   // we darkened it and nobody woke it yet
         val ms = if (night) c.nightTimeoutMs else c.dayTimeoutMs
         val now = System.currentTimeMillis()
         if (now - MonitorState.lastActivity >= ms) {
             // Send SCREEN_OFF and restart the countdown (the wake is caught via screenSwitch).
             MonitorState.lastOffError = WitsBridge.screenOff()
+            weTurnedOff = MonitorState.lastOffError == null
             MonitorState.lastOffAt = now
             MonitorState.lastActivity = now
         }
