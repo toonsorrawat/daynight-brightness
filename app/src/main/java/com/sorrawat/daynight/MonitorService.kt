@@ -32,6 +32,7 @@ class MonitorService : Service() {
     private lateinit var handler: Handler
     private var lastTop: String? = null
     private var lastSw: Int? = null
+    private var lastAcc: Int? = null
 
     private val tick = object : Runnable {
         override fun run() {
@@ -63,7 +64,10 @@ class MonitorService : Service() {
         handler.post(tick)
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        TouchBlock.apply(this)
+        return START_STICKY
+    }
 
     override fun onDestroy() {
         handler.removeCallbacks(tick)
@@ -80,6 +84,10 @@ class MonitorService : Service() {
         // screenSwitch = real backlight state (1 on / 0 off). 0 -> 1 means the screen was woken
         // (iDrive button, touch, KSW): restart the countdown from that moment.
         val sw = WitsBridge.statusInt("screenSwitch").toIntOrNull()
+        // ACC off -> on (car started again without a reboot): touch screen back on
+        val acc = WitsBridge.statusInt("acc").toIntOrNull()
+        if (acc == 1 && lastAcc == 0) { Config(this).touchOff = false; TouchBlock.apply(this) }
+        if (acc != null) lastAcc = acc
         if (sw == 1 && lastSw == 0) MonitorState.touch()
         if (sw != null) lastSw = sw
 

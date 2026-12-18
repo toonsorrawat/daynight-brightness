@@ -86,6 +86,11 @@ class Config(ctx: Context) {
         get() = p.getInt("nightStart", 18 * 60 + 30)
         set(v) = p.edit().putInt("nightStart", v).apply()
     /** Screen-off timeout in ms (Int.MAX_VALUE = never). */
+    /** Touch screen switched off (overlay); reset to false at every car start. */
+    var touchOff: Boolean
+        get() = p.getBoolean("touchOff", false)
+        set(v) = p.edit().putBoolean("touchOff", v).apply()
+
     var dayTimeoutMs: Int
         get() = Engine.snapTimeout(p.getInt("dayTimeoutV2", 5 * 60_000))
         set(v) = p.edit().putInt("dayTimeoutV2", v).apply()
